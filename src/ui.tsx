@@ -118,6 +118,86 @@ export function PitchThirds({ rows, height = 176 }: { rows: Row[]; height?: numb
   );
 }
 
+const PITCH_LINE = 'rgba(255,255,255,.42)';
+const stripes = (w: number, h: number) => (
+  <>
+    <rect width={w} height={h} fill="#17502f" />
+    {[0, 2, 4].map(i => <rect key={i} x={(i * w) / 6} width={w / 6} height={h} fill="#1b5a36" />)}
+  </>
+);
+/** One label card on a pitch: a caption and up to two figures. */
+function ZoneCard({ cx, cy, title, items, width = 96 }: { cx: number; cy: number; title: string; items: [string | number, string, string][]; width?: number }) {
+  const gap = items.length > 1 ? 23 : 0;
+  return (
+    <g textAnchor="middle" fontFamily="Martian Mono, monospace">
+      <rect x={cx - width / 2} y={cy - 39} width={width} height="78" rx="5" fill="rgba(4,20,11,.74)" />
+      <text x={cx} y={cy - 23} fontFamily="Archivo, sans-serif" fontSize="10.5" fill="#c9c9c9">{title}</text>
+      {items.map(([figure, label, colour], i) => {
+        const x = cx + (i === 0 ? -gap : gap);
+        return (
+          <g key={label}>
+            <text x={x} y={cy + 6} fontSize="18" fontWeight="700" fill={colour}>{figure}</text>
+            <text x={x} y={cy + 22} fontFamily="Archivo, sans-serif" fontSize="9.5" fill="#9b9b9b">{label}</text>
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+/**
+ * Shots by zone. EA gives no shot locations, only whether a shot came from inside or outside
+ * the box and whether it was on target, so this is two zones, not a shot map.
+ */
+export function ShotZones({ rows, height = 160 }: { rows: Row[]; height?: number }) {
+  const w = 330, h = height, boxW = 118, boxH = Math.min(h - 16, 132);
+  const n = (id: number) => sumEv(rows, id);
+  return (
+    <svg className="pitch" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`Inside the box: ${n(13)} on target, ${n(14)} off target. Outside the box: ${n(18)} on target, ${n(19)} off target.`}>
+      {stripes(w, h)}
+      <g fill="none" stroke={PITCH_LINE} strokeWidth="1.2">
+        <rect x="1" y="1" width={w - 2} height={h - 2} />
+        <rect x={w - boxW} y={(h - boxH) / 2} width={boxW - 1} height={boxH} />
+        <rect x={w - 34} y={h / 2 - 30} width="33" height="60" />
+        <path d={`M ${w - boxW} ${h / 2 - 24} A 30 30 0 0 0 ${w - boxW} ${h / 2 + 24}`} />
+        <rect x={w - 1} y={h / 2 - 12} width="5" height="24" stroke="rgba(255,255,255,.8)" />
+      </g>
+      <ZoneCard cx={(w - boxW) / 2} cy={h / 2} title="Outside the box" items={[[n(18), 'on target', '#7fd6a3'], [n(19), 'off target', '#ee8a84']]} width={104} />
+      <ZoneCard cx={w - boxW / 2 - 8} cy={h / 2} title="Inside the box" items={[[n(13), 'on target', '#7fd6a3'], [n(14), 'off target', '#ee8a84']]} width={98} />
+      <text x="8" y={h - 7} fontFamily="Archivo, sans-serif" fontSize="10" fill="rgba(255,255,255,.7)">attacking →</text>
+    </svg>
+  );
+}
+
+/**
+ * Completed passes by direction, with how often each direction came off. EA gives counts by
+ * direction but no start or end points, so this is a direction breakdown, not a pass map.
+ */
+export function PassDirections({ rows, height = 160 }: { rows: Row[]; height?: number }) {
+  const w = 330, h = height, cy = 26;
+  const dirs: [string, number, number, number][] = [['Backward', 32, 33, 55], ['Sideways', 34, 35, 165], ['Forward', 30, 31, 275]];
+  const done = dirs.map(d => sumEv(rows, d[1]));
+  const total = Math.max(1, done.reduce((a, b) => a + b, 0));
+  const thick = (i: number) => 3 + (done[i] / total) * 16;
+  const pct = (i: number) => { const all = done[i] + sumEv(rows, dirs[i][2]); return all ? `${Math.round((done[i] / all) * 100)}%` : '–'; };
+  const arrow = 'rgba(255,255,255,.78)';
+  return (
+    <svg className="pitch" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={dirs.map((d, i) => `${d[0]}: ${done[i]} completed, ${pct(i)} success`).join('. ')}>
+      {stripes(w, h)}
+      <rect x="1" y="1" width={w - 2} height={h - 2} fill="none" stroke={PITCH_LINE} strokeWidth="1.2" />
+      <g stroke={arrow} strokeLinecap="round" fill={arrow}>
+        <line x1="150" y1={cy} x2="52" y2={cy} strokeWidth={thick(0)} />
+        <path d={`M 30 ${cy} l 22 ${-thick(0) / 2 - 6} v ${thick(0) + 12} z`} stroke="none" />
+        <line x1="180" y1={cy} x2="278" y2={cy} strokeWidth={thick(2)} />
+        <path d={`M 300 ${cy} l -22 ${-thick(2) / 2 - 6} v ${thick(2) + 12} z`} stroke="none" />
+        <line x1="165" y1={cy - 2} x2="165" y2={cy + 2} strokeWidth={thick(1)} />
+        <path d={`M 165 ${cy - 20} l ${-thick(1) / 2 - 5} 14 h ${thick(1) + 10} z M 165 ${cy + 20} l ${-thick(1) / 2 - 5} -14 h ${thick(1) + 10} z`} stroke="none" />
+      </g>
+      {dirs.map((d, i) => <ZoneCard key={d[0]} cx={d[3]} cy={h / 2 + 30} title={d[0]} items={[[done[i], 'completed', '#f2f2f2'], [pct(i), 'success', '#c9c9c9']]} />)}
+    </svg>
+  );
+}
+
 /** Match ratings as dots, oldest to newest; a gap where the player did not appear. */
 export function RatingDots({ points, width = 132, height = 26 }: { points: ({ r: number; label: string } | null)[]; width?: number; height?: number }) {
   const n = Math.max(points.length, 2);
@@ -194,5 +274,3 @@ export function heat(v: number | null, all: (number | null)[], hi: boolean | und
   if (t < 0.12) return { color: 'var(--concrete)' };
   return { background: hi ? `rgb(31 181 107 / ${(t * 0.62).toFixed(2)})` : `rgb(217 59 65 / ${(t * 0.6).toFixed(2)})` };
 }
-
-export const ordinal = (n: number) => `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : Math.min(n % 10, 4) % 4]}`;

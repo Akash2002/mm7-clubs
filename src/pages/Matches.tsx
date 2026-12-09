@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import { POS, TYPE, clock, day, result, sessions, type DB, type Row } from '../data';
 import { GROUPS, S, byGroup, format, groupEmpty, value } from '../stats';
-import { Approx, Block, Crest, MirrorRow, PitchThirds, Rating, Seg, TeamMirror, go, href, matchPath, playerPath } from '../ui';
+import { Approx, Block, Crest, MirrorRow, PassDirections, PitchThirds, Rating, Seg, ShotZones, TeamMirror, go, href, matchPath, playerPath } from '../ui';
+
+/** Shown as a graphic instead of as rows, so nothing appears twice. */
+const DRAWN = new Set(['sotIn', 'sotOut', 'offIn', 'offOut', 'fwd', 'fwdAcc', 'side', 'back']);
 
 const SETS: Record<string, string[]> = {
   Attack: ['goals', 'assists', 'shots', 'onTarget', 'through', 'beaten', 'dribbles'],
@@ -15,7 +18,7 @@ const SHORT: Record<string, string> = {
   tackles: 'Tkl won', tackleAcc: 'Tkl %', interceptions: 'Int', dispossessed: 'Disp', wonD: 'Won own 3rd', lostD: 'Lost own 3rd', aerialsDef: 'Aerials',
   fouls: 'Fouls', yellow: 'Yellow', red: 'Red', pens: 'Pens', corners: 'Corners', outPos: 'Out of pos', elsewhere: 'Wrong pass',
 };
-const SHEET = [['Output', 'Shooting', 'Carrying'], ['Passing'], ['Defending', 'Goalkeeping'], ['Discipline and set pieces', 'Positioning', 'Decisions']];
+const SHEET = [['Output', 'Shooting'], ['Passing'], ['Defending', 'Carrying', 'Goalkeeping'], ['Discipline and set pieces', 'Positioning', 'Decisions']];
 const scorers = (rows: Row[]) => rows.filter(r => r.g).map(r => `${r.n}${r.g > 1 ? ` ×${r.g}` : ''}`).join(', ');
 const star = (rows: Row[]) => rows.find(r => r.mom) ?? [...rows].sort((a, b) => b.r - a.r)[0];
 
@@ -136,7 +139,9 @@ export function Matches({ db, selected, player, open }: { db: DB; selected?: str
                 <div key={i} className="stack">
                   {col.filter(g => (GROUPS as readonly string[]).includes(g) && !(g === 'Goalkeeping' && groupEmpty(g, [pick]))).map(g => (
                     <Block key={g} title={g}>
-                      {byGroup(g).filter(s => s.key !== 'rating').map(s => (
+                      {g === 'Shooting' && <ShotZones rows={[pick]} />}
+                      {g === 'Passing' && <PassDirections rows={[pick]} />}
+                      {byGroup(g).filter(s => s.key !== 'rating' && !DRAWN.has(s.key)).map(s => (
                         <div className="srow two" key={s.key}><span>{s.label}<Approx s={s} /></span><b>{format(s, value(s, [pick], 'total'), 'total')}</b></div>
                       ))}
                     </Block>

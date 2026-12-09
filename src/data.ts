@@ -82,6 +82,17 @@ function commonest(list: string[]): string {
 export const crestUrl = (id: string) =>
   `https://eafc24.content.easports.com/fifa/fltOnlineAssets/24B23FDE-7835-41C2-87A2-F453DFDB2E82/2024/fcweb/crests/256x256/l${id}.png`;
 
+/** Spread of every stat across players in the community's FC 27 dataset, by position. */
+export type Reference = {
+  source: string; collected: string; minMatches: number;
+  players: Record<string, number>;
+  q: Record<string, Record<string, { game: number[]; p90?: number[] }>>;
+};
+
+export async function loadReference(): Promise<Reference | null> {
+  try { const res = await fetch('data/reference.json'); return res.ok ? await res.json() : null; } catch { return null; }
+}
+
 export async function load(): Promise<DB> {
   const res = await fetch(`data/db.json?t=${Math.floor(Date.now() / 60000)}`);
   if (!res.ok) throw new Error(`Could not load the data (${res.status})`);

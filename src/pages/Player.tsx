@@ -1,7 +1,11 @@
 import { useState } from 'react';
-import { MODES, POS, day, squad, type DB, type Match, type Mode, type PlayerRow } from '../data';
-import { GROUPS, S, byGroup, format, groupEmpty, value, type Stat } from '../stats';
-import { Approx, Block, KV, PitchThirds, Rating, RatingDots, ResultPill, Seg, go, href, matchPath, ordinal } from '../ui';
+import { MODES, POS, day, squad, type DB, type Match, type Mode, type PlayerRow, type Reference } from '../data';
+import { GROUPS, S, byGroup, format, groupEmpty, percentile, value, type Stat } from '../stats';
+import { Approx, Block, KV, PassDirections, PitchThirds, Rating, RatingDots, ResultPill, Seg, ShotZones, go, href, matchPath } from '../ui';
+
+/** Shown as a graphic instead of as rows, so nothing appears twice. */
+const DRAWN = new Set(['sotIn', 'sotOut', 'offIn', 'offOut', 'fwd', 'fwdAcc', 'side', 'back']);
+const PLURAL: Record<string, string> = { goalkeeper: 'goalkeepers', defender: 'defenders', midfielder: 'midfielders', forward: 'forwards' };
 
 const LOG: Record<string, string[]> = {
   Attack: ['goals', 'assists', 'shots', 'onTarget', 'through', 'beaten', 'dribbles'],
@@ -16,9 +20,9 @@ const SHORT: Record<string, string> = {
   fouls: 'Fouls', yellow: 'Yellow', red: 'Red', pens: 'Pens', corners: 'Corners', outPos: 'Out of pos', elsewhere: 'Wrong pass',
 };
 /** Blocks in a fixed order, packed into columns of similar length. */
-const COLUMNS = [['Output', 'Shooting'], ['Passing', 'Carrying'], ['Defending', 'Goalkeeping'], ['Discipline and set pieces', 'Positioning', 'Decisions']];
+const COLUMNS = [['Output', 'Shooting'], ['Passing'], ['Defending', 'Carrying', 'Goalkeeping'], ['Discipline and set pieces', 'Positioning', 'Decisions']];
 
-export function Player({ db, ms, name, mode, setMode, rangeLabel }: { db: DB; ms: Match[]; name: string; mode: Mode; setMode: (m: Mode) => void; rangeLabel: string }) {
+export function Player({ db, reference, ms, name, mode, setMode, rangeLabel }: { db: DB; reference: Reference | null; ms: Match[]; name: string; mode: Mode; setMode: (m: Mode) => void; rangeLabel: string }) {
   const [set, setSet] = useState('Attack');
   const team = squad(ms, db.members);
   const me = team.find(p => p.name === name);
@@ -28,21 +32,16 @@ export function Player({ db, ms, name, mode, setMode, rangeLabel }: { db: DB; ms
   const avg = rows.length ? value(S.rating, rows, 'game') : null;
   const oldest = [...ms].reverse();
 
-  const rank = (s: Stat): string => {
-    const mine = value(s, rows, mode);
-    if (mine === null || s.hi === undefined || team.length < 2) return '';
-    const vals = team.map(p => value(s, p.rows, mode)).filter((v): v is number => v !== null);
-    if (vals.every(v => v === vals[0])) return '';
-    const place = 1 + vals.filter(v => (s.hi ? v > mine : v < mine)).length;
-    return `${ordinal(place)} of ${vals.length}`;
-  };
+  const pos = me?.pos ?? '';
+  const pool = reference?.players[pos];
   const statRow = (s: Stat) => {
-    const r = rank(s);
+    const p = percentile(reference, pos, s, mode, rows);
+    const band = p === null ? '' : s.hi === undefined ? 'plain' : `p${Math.min(5, Math.floor(p / 20) + 1)}`;
     return (
       <div className="srow" key={s.key}>
         <span>{s.label}<Approx s={s} /></span>
         <b>{format(s, value(s, rows, mode), mode)}</b>
-        <em className={r.startsWith('1st') ? 'lead' : ''}>{r}</em>
+        <em className={`pct ${band}`} title={p === null ? undefined : `Percentile among ${PLURAL[pos] ?? 'players'}${s.hi === false ? ' (flipped: fewer is better)' : ''}`}>{p ?? ''}</em>
       </div>
     );
   };
@@ -68,7 +67,7 @@ export function Player({ db, ms, name, mode, setMode, rangeLabel }: { db: DB; ms
       {rows.length > 0 && (
         <>
           <div className="bar wrap">
-            <h2>In {rangeLabel.toLowerCase()}</h2><span className="dim">rank is within the {team.length} who played</span>
+            <h2>In {rangeLabel.toLowerCase()}</h2><span className="dim">{pool ? `Coloured number: percentile among ${pool.toLocaleString()} ${PLURAL[pos]} in the community's FC 27 dataset. Higher is always better.` : ''}</span>
             <div className="spacer" />
             <Seg label="Scale" small value={mode} options={MODES} onChange={setMode} />
           </div>
@@ -86,7 +85,11 @@ export function Player({ db, ms, name, mode, setMode, rangeLabel }: { db: DB; ms
                   </Block>
                 )}
                 {col.filter(g => (GROUPS as readonly string[]).includes(g) && !(g === 'Goalkeeping' && groupEmpty(g, rows))).map(g => (
-                  <Block key={g} title={g}>{byGroup(g).map(statRow)}</Block>
+                  <Block key={g} title={g}>
+                    {g === 'Shooting' && <ShotZones rows={rows} />}
+                    {g === 'Passing' && <PassDirections rows={rows} />}
+                    {byGroup(g).filter(s => !DRAWN.has(s.key)).map(statRow)}
+                  </Block>
                 ))}
                 {i === 2 && (
                   <Block title="Ball won and lost" note={`${rows.length} ${rows.length === 1 ? 'match' : 'matches'}, totals`}>

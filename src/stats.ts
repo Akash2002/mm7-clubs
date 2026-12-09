@@ -2,7 +2,7 @@
 // the rest are event counts decoded by the community
 // (github.com/Interactive-63/eafc-pro-clubs-api-research). `partial` marks codes whose
 // counts are known to be incomplete.
-import type { Mode, Row } from './data';
+import type { Mode, Reference, Row } from './data';
 
 type Get = (r: Row) => number;
 export type Stat = {
@@ -166,6 +166,22 @@ export function format(s: Stat, v: number | null, mode: Mode): string {
   if (s.kind === 'avg') return v.toFixed(s.dp ?? 1);
   if (mode === 'total') return String(Math.round(v));
   return v.toFixed(s.dp ?? 1);
+}
+
+/**
+ * Where a value sits among reference players of the same position, 1 to 99. Always "higher is
+ * better": for stats where more is worse the scale is flipped. Ties count as half.
+ */
+export function percentile(ref: Reference | null, pos: string, s: Stat, mode: Mode, rows: Row[]): number | null {
+  const m = mode === 'p90' ? 'p90' : 'game';
+  const table = ref?.q[pos]?.[s.key];
+  const v = value(s, rows, m);
+  if (!table || v === null) return null;
+  const spread = (m === 'p90' && table.p90) || table.game;
+  let below = 0, level = 0;
+  for (const x of spread) { if (x < v - 5e-4) below++; else if (x <= v + 5e-4) level++; }
+  const p = ((below + level / 2) / spread.length) * 100;
+  return Math.max(1, Math.min(99, Math.round(s.hi === false ? 100 - p : p)));
 }
 
 /** True when nobody in these rows has anything for the stat's whole group (e.g. no keeper). */

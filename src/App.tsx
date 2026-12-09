@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { RANGES, day, inRange, load, result, stamp, type DB, type Mode, type Range } from './data';
+import { RANGES, day, inRange, load, loadReference, result, stamp, type DB, type Mode, type Range, type Reference } from './data';
 import { Crest, Seg, go, href, matchPath, playerPath } from './ui';
 import { Overview } from './pages/Overview';
 import { Players } from './pages/Players';
@@ -34,12 +34,13 @@ type Hit = { group: string; label: string; hint: string; path: string };
 export function App() {
   const [db, setDb] = useState<DB | null>(null);
   const [error, setError] = useState('');
+  const [ref, setRef] = useState<Reference | null>(null);
   const [range, setRange] = useStored<Range>('mm7.range', 'l10', RANGES.map(r => r[0]));
   const [mode, setMode] = useStored<Mode>('mm7.mode', 'game', ['game', 'p90', 'total']);
   const [finding, setFinding] = useState(false);
   const { path, query } = useHash();
 
-  useEffect(() => { load().then(setDb, e => setError(String(e.message ?? e))); }, []);
+  useEffect(() => { load().then(setDb, e => setError(String(e.message ?? e))); loadReference().then(setRef); }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setFinding(true); return; }
@@ -76,7 +77,7 @@ export function App() {
 
       <main>
         {seg[0] === 'players' ? <Players db={db} ms={ms} mode={mode} setMode={setMode} rangeLabel={rangeLabel} />
-          : seg[0] === 'player' ? <Player key={seg[1]} db={db} ms={ms} name={decodeURIComponent(seg[1] ?? '')} mode={mode} setMode={setMode} rangeLabel={rangeLabel} />
+          : seg[0] === 'player' ? <Player key={seg[1]} db={db} reference={ref} ms={ms} name={decodeURIComponent(seg[1] ?? '')} mode={mode} setMode={setMode} rangeLabel={rangeLabel} />
           : seg[0] === 'matches' || seg[0] === 'match' ? <Matches db={db} selected={seg[0] === 'match' ? seg[1] : undefined} player={query.get('p') ?? undefined} open={seg[0] === 'match'} />
           : <Overview db={db} ms={ms} rangeLabel={rangeLabel} />}
       </main>

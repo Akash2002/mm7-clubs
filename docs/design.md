@@ -62,6 +62,11 @@ Written 9 Dec 2026, before the build. The three concepts (A club sheet, B matchd
 | Decisions | Best option taken, good option taken, no good option, should have passed elsewhere, chose to pass, use the ball, pick your pass |
 | Goalkeeping | Saves and six save types; shown only when someone has played in goal |
 
+## Added 9 Dec 2026, after the first release
+
+- Player page: the squad rank ("1st of 6") became a percentile, 1 to 99 with no percent sign, against players of the same position in the community's FC 27 dataset (about 3,600 players with five or more matches, 17–19 Sep 2026). Higher is always better; stats where more is worse are flipped. `collector/reference.ts` rebuilds the table.
+- Shot zones (inside and outside the box, on and off target) and pass directions (backward, sideways, forward, with success rate) are drawn on a pitch and replace their rows. EA gives no coordinates, so these are zone and direction breakdowns, not maps.
+
 ## Data
 
 - A collector polls EA, saves each match's raw response once (by match id), and compiles one `db.json` the site reads. Raw responses keep every field, including undecoded event codes.
