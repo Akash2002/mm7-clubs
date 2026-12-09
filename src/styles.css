@@ -137,9 +137,9 @@ table { width: 100%; border-collapse: collapse; }
 .rows tr.link:hover td { background: var(--hover-row); }
 .rows tr.sel td, .rows tr.sel:hover td { background: color-mix(in srgb, var(--accent) 16%, var(--ground)); }
 .rows tr.sel td:first-child { box-shadow: inset 2px 0 var(--accent); }
-.sort { font-size: 11px; font-weight: 500; color: var(--text-3); padding: 2px 0; border-radius: 3px; }
+.sort { font-size: 11px; font-weight: 500; color: inherit; padding: 2px 0; border-radius: 3px; white-space: nowrap; }
 .sort:hover { color: var(--chalk); }
-.sort.on { color: var(--chalk); box-shadow: inset 0 -1px var(--accent); }
+.rows th[aria-sort="ascending"], .rows th[aria-sort="descending"] { color: var(--chalk); }
 .log tr[data-tone="good"] td { background-image: linear-gradient(rgb(31 181 107 / calc(var(--tone, 1) * 0.2)), rgb(31 181 107 / calc(var(--tone, 1) * 0.2))); }
 .log tr[data-tone="bad"] td { background-image: linear-gradient(rgb(217 59 65 / calc(var(--tone, 1) * 0.2)), rgb(217 59 65 / calc(var(--tone, 1) * 0.2))); }
 

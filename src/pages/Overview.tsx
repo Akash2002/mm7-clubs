@@ -1,5 +1,5 @@
 import { POS, result, type DB, type Match, type Member } from '../data';
-import { Block, Crest, KV, MirrorHead, MirrorRow, PitchThirds, Rating, ResultPill, TeamMirror, go, href, matchPath, playerPath } from '../ui';
+import { Block, Crest, KV, MirrorHead, MirrorRow, PitchThirds, Rating, ResultPill, SortTh, TeamMirror, go, href, matchPath, playerPath, sortBy, useSort } from '../ui';
 
 const COLUMNS: [string, (m: Member) => number, (v: number) => string, boolean?][] = [
   ['Games', m => m.gp, String],
@@ -18,6 +18,7 @@ const COLUMNS: [string, (m: Member) => number, (v: number) => string, boolean?][
 
 export function Overview({ db, ms, rangeLabel }: { db: DB; ms: Match[]; rangeLabel: string }) {
   const { club } = db;
+  const [sort, change] = useSort('Games');
   const n = ms.length;
   const us = ms.flatMap(m => m.us), them = ms.flatMap(m => m.them);
   const w = ms.filter(m => result(m) === 'W').length, d = ms.filter(m => result(m) === 'D').length;
@@ -25,7 +26,8 @@ export function Overview({ db, ms, rangeLabel }: { db: DB; ms: Match[]; rangeLab
   const strip = [...ms.slice(0, 10)].reverse();
   const note = `per game, ${rangeLabel.toLowerCase()}`;
   const one = (v: number | null) => (v === null ? '–' : v.toFixed(1));
-  const members = [...db.members].sort((a, b) => b.gp - a.gp);
+  const column = COLUMNS.find(c => c[0] === sort.key);
+  const members = sortBy(db.members, sort, m => (sort.key === 'name' ? m.name : sort.key === 'pos' ? POS[m.pos] ?? '' : sort.key === 'rating' ? m.rating : column![1](m)));
   const best = COLUMNS.map(([, get, , hi]) => (hi === false ? null : Math.max(...members.map(get))));
 
   return (
@@ -100,7 +102,14 @@ export function Overview({ db, ms, rangeLabel }: { db: DB; ms: Match[]; rangeLab
       <div className="bar"><h2>Members</h2><span className="dim">totals with the club, from EA</span></div>
       <div className="scroll">
         <table className="rows">
-          <thead><tr><th>Player</th><th className="l">Pos</th><th>Rating</th>{COLUMNS.map(c => <th key={c[0]}>{c[0]}</th>)}</tr></thead>
+          <thead>
+            <tr>
+              <SortTh id="name" sort={sort} change={change} text title="Sort by name">Player</SortTh>
+              <SortTh id="pos" sort={sort} change={change} text left title="Sort by position">Pos</SortTh>
+              <SortTh id="rating" sort={sort} change={change} title="Sort by rating">Rating</SortTh>
+              {COLUMNS.map(c => <SortTh key={c[0]} id={c[0]} sort={sort} change={change} title={`Sort by ${c[0].toLowerCase()}`}>{c[0]}</SortTh>)}
+            </tr>
+          </thead>
           <tbody>
             {members.map(m => (
               <tr key={m.name} className="link" onClick={() => go(playerPath(m.name))}>

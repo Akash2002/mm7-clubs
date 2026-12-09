@@ -274,3 +274,31 @@ export function heat(v: number | null, all: (number | null)[], hi: boolean | und
   if (t < 0.12) return { color: 'var(--concrete)' };
   return { background: hi ? `rgb(31 181 107 / ${(t * 0.62).toFixed(2)})` : `rgb(217 59 65 / ${(t * 0.6).toFixed(2)})` };
 }
+
+/* Sortable table headers: the sorted column shows an arrow, a second click flips it. */
+export type Sort = { key: string; asc: boolean };
+export function useSort(key: string, asc = false) {
+  const [sort, setSort] = useState<Sort>({ key, asc });
+  /** Numbers start largest first; text starts A to Z. */
+  const change = (k: string, text = false) => setSort(s => (s.key === k ? { key: k, asc: !s.asc } : { key: k, asc: text }));
+  return [sort, change] as const;
+}
+export function SortTh({ id, sort, change, text, left, title, children }: { id: string; sort: Sort; change: (key: string, text?: boolean) => void; text?: boolean; left?: boolean; title?: string; children: ReactNode }) {
+  const on = sort.key === id;
+  return (
+    <th className={left ? 'l' : undefined} aria-sort={on ? (sort.asc ? 'ascending' : 'descending') : 'none'}>
+      <button className="sort" onClick={() => change(id, text)} title={title ?? 'Sort'}>
+        {on && <span aria-hidden="true">{sort.asc ? '↑ ' : '↓ '}</span>}{children}
+      </button>
+    </th>
+  );
+}
+/** Sorted copy; rows with no value stay at the bottom either way. */
+export function sortBy<T>(list: T[], sort: Sort, get: (item: T) => number | string | null): T[] {
+  const dir = sort.asc ? 1 : -1;
+  return [...list].sort((a, b) => {
+    const x = get(a), y = get(b);
+    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+    return (typeof x === 'string' || typeof y === 'string' ? String(x).localeCompare(String(y)) : x - y) * dir;
+  });
+}

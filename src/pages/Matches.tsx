@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { POS, TYPE, clock, day, result, sessions, type DB, type Row } from '../data';
 import { GROUPS, S, byGroup, format, groupEmpty, value } from '../stats';
-import { Approx, Block, Crest, MirrorRow, PassDirections, PitchThirds, Rating, Seg, ShotZones, TeamMirror, go, href, matchPath, playerPath } from '../ui';
+import { Approx, Block, Crest, MirrorRow, PassDirections, PitchThirds, Rating, Seg, ShotZones, SortTh, TeamMirror, go, href, matchPath, playerPath, sortBy, useSort } from '../ui';
 
 /** Shown as a graphic instead of as rows, so nothing appears twice. */
 const DRAWN = new Set(['sotIn', 'sotOut', 'offIn', 'offOut', 'fwd', 'fwdAcc', 'side', 'back']);
@@ -27,7 +27,7 @@ export function Matches({ db, selected, player, open }: { db: DB; selected?: str
   const m = all.find(x => x.id === selected) ?? all[0];
   const [side, setSide] = useState<'us' | 'them'>('us');
   const [set, setSet] = useState('Attack');
-  const [sort, setSort] = useState<string>('rating');
+  const [stored, change] = useSort('rating');
 
   useEffect(() => { if (m && player) setSide(m.us.some(r => r.n === player) ? 'us' : 'them'); }, [m?.id, player]);
   useEffect(() => {
@@ -45,10 +45,12 @@ export function Matches({ db, selected, player, open }: { db: DB; selected?: str
 
   if (!m) return <p className="empty">No matches saved yet. They appear here after the club's next game.</p>;
   const rows = side === 'us' ? m.us : m.them;
-  const sorted = [...rows].sort((a, b) => (value(S[sort], [b], 'total') ?? -1) - (value(S[sort], [a], 'total') ?? -1));
+  const shown = ['name', 'pos', 'rating', 'minutes', ...SETS[set]];
+  const sort = shown.includes(stored.key) ? stored : { key: 'rating', asc: false };
+  const sorted = sortBy(rows, sort, r => (sort.key === 'name' ? r.n : sort.key === 'pos' ? POS[r.pos] : value(S[sort.key], [r], 'total')));
   const pick = rows.find(r => r.n === player) ?? star(rows);
   const th = (key: string, label: string) => (
-    <th key={key}><button className={`sort${sort === key ? ' on' : ''}`} onClick={() => setSort(key)} title={`Sort by ${S[key].label.toLowerCase()}`}>{label}</button></th>
+    <SortTh key={key} id={key} sort={sort} change={change} title={`Sort by ${S[key].label.toLowerCase()}`}>{label}</SortTh>
   );
 
   return (
@@ -112,7 +114,7 @@ export function Matches({ db, selected, player, open }: { db: DB; selected?: str
         </div>
         <div className="scroll">
           <table className="rows">
-            <thead><tr><th>Player</th><th className="l">Pos</th>{th('rating', 'Rating')}{th('minutes', 'Min')}{SETS[set].map(k => th(k, SHORT[k]))}</tr></thead>
+            <thead><tr><SortTh id="name" sort={sort} change={change} text title="Sort by name">Player</SortTh><SortTh id="pos" sort={sort} change={change} text left title="Sort by position">Pos</SortTh>{th('rating', 'Rating')}{th('minutes', 'Min')}{SETS[set].map(k => th(k, SHORT[k]))}</tr></thead>
             <tbody>
               {sorted.map(r => (
                 <tr key={r.n} className={`link${r === pick ? ' sel' : ''}`} onClick={() => go(matchPath(m.id, r.n))}>

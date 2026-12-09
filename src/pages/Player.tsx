@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { MODES, POS, day, squad, type DB, type Match, type Mode, type PlayerRow, type Reference } from '../data';
 import { GROUPS, S, byGroup, format, groupEmpty, percentile, value, type Stat } from '../stats';
-import { Approx, Block, KV, PassDirections, PitchThirds, Rating, RatingDots, ResultPill, Seg, ShotZones, go, href, matchPath } from '../ui';
+import { Approx, Block, KV, PassDirections, PitchThirds, Rating, RatingDots, ResultPill, Seg, ShotZones, SortTh, go, href, matchPath, sortBy, useSort } from '../ui';
 
 /** Shown as a graphic instead of as rows, so nothing appears twice. */
 const DRAWN = new Set(['sotIn', 'sotOut', 'offIn', 'offOut', 'fwd', 'fwdAcc', 'side', 'back']);
@@ -24,6 +24,7 @@ const COLUMNS = [['Output', 'Shooting'], ['Passing'], ['Defending', 'Carrying', 
 
 export function Player({ db, reference, ms, name, mode, setMode, rangeLabel }: { db: DB; reference: Reference | null; ms: Match[]; name: string; mode: Mode; setMode: (m: Mode) => void; rangeLabel: string }) {
   const [set, setSet] = useState('Attack');
+  const [stored, change] = useSort('match');
   const team = squad(ms, db.members);
   const me = team.find(p => p.name === name);
   const member = db.members.find(m => m.name === name);
@@ -46,6 +47,8 @@ export function Player({ db, reference, ms, name, mode, setMode, rangeLabel }: {
     );
   };
   const logKeys = LOG[set];
+  const sort = ['match', 'result', 'pos', 'rating', 'minutes', ...logKeys].includes(stored.key) ? stored : { key: 'match', asc: false };
+  const log = sortBy(rows, sort, r => (sort.key === 'match' ? r.match.ts : sort.key === 'result' ? r.match.gf - r.match.ga : sort.key === 'pos' ? POS[r.pos] : value(S[sort.key], [r], 'total')));
 
   return (
     <>
@@ -103,9 +106,16 @@ export function Player({ db, reference, ms, name, mode, setMode, rangeLabel }: {
           <div className="bar wrap"><h2>Matches</h2><Seg label="Columns" small value={set} options={Object.keys(LOG).map(k => [k, k] as [string, string])} onChange={setSet} /><div className="spacer" /><span className="dim">tinted against {name}'s own average rating</span></div>
           <div className="scroll">
             <table className="rows log">
-              <thead><tr><th>Match</th><th className="l">Result</th><th className="l">Pos</th><th>Rating</th><th>Min</th>{logKeys.map(k => <th key={k}>{SHORT[k]}</th>)}</tr></thead>
+              <thead>
+                <tr>
+                  <SortTh id="match" sort={sort} change={change} title="Sort by date">Match</SortTh>
+                  <SortTh id="result" sort={sort} change={change} left title="Sort by goal difference">Result</SortTh>
+                  <SortTh id="pos" sort={sort} change={change} text left title="Sort by position">Pos</SortTh>
+                  {['rating', 'minutes', ...logKeys].map(k => <SortTh key={k} id={k} sort={sort} change={change} title={`Sort by ${S[k].label.toLowerCase()}`}>{k === 'rating' ? 'Rating' : k === 'minutes' ? 'Min' : SHORT[k]}</SortTh>)}
+                </tr>
+              </thead>
               <tbody>
-                {rows.map(r => {
+                {log.map(r => {
                   const diff = avg === null ? 0 : r.r - avg;
                   const tone = Math.abs(diff) < 0.4 ? undefined : diff > 0 ? 'good' : 'bad';
                   return (
