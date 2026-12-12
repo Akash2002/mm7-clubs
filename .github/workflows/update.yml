@@ -6,6 +6,11 @@ on:
   schedule:
     - cron: '13,33,53 * * * *'
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: Publish the site even if there is no new data
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -51,7 +56,7 @@ jobs:
       - name: Decide whether to deploy
         id: decide
         run: |
-          if [ "${{ github.event_name }}" != "schedule" ] || [ "${{ steps.save.outputs.changed }}" = "true" ]; then
+          if [ "${{ github.event_name }}" = "push" ] || [ "${{ inputs.deploy }}" = "true" ] || [ "${{ steps.save.outputs.changed }}" = "true" ]; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           else
             echo "deploy=false" >> "$GITHUB_OUTPUT"

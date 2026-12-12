@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { RANGES, day, inRange, load, loadReference, result, stamp, type DB, type Mode, type Range, type Reference } from './data';
+import { RANGES, day, inRange, load, loadReference, newBuild, result, stamp, type DB, type Mode, type Range, type Reference } from './data';
 import { Crest, Seg, go, href, matchPath, playerPath } from './ui';
 import { Overview } from './pages/Overview';
 import { Players } from './pages/Players';
@@ -41,6 +41,15 @@ export function App() {
   const { path, query } = useHash();
 
   useEffect(() => { load().then(setDb, e => setError(String(e.message ?? e))); loadReference().then(setRef); }, []);
+  // Keeps an open page current: new matches every two minutes and on return to the tab, a new site build on return.
+  useEffect(() => {
+    const refresh = () => { if (!document.hidden) load().then(next => setDb(now => (now && now.updated === next.updated ? now : next)), () => { /* keep what is shown */ }); };
+    const onShow = () => { if (document.hidden) return; refresh(); newBuild().then(yes => { if (yes) location.reload(); }); };
+    const timer = setInterval(refresh, 120_000);
+    document.addEventListener('visibilitychange', onShow);
+    addEventListener('online', refresh);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', onShow); removeEventListener('online', refresh); };
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setFinding(true); return; }

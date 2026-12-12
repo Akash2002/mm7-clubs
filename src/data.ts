@@ -98,3 +98,14 @@ export async function load(): Promise<DB> {
   if (!res.ok) throw new Error(`Could not load the data (${res.status})`);
   return res.json();
 }
+
+/** True when the published site has newer code than the page that is open. */
+export async function newBuild(): Promise<boolean> {
+  const mine = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.src.split('/').pop();
+  if (!mine || !mine.startsWith('index-')) return false;      // local development
+  try {
+    const res = await fetch(`./?t=${Date.now()}`, { cache: 'no-store' });
+    const theirs = res.ok ? (await res.text()).match(/assets\/(index-[^"]+\.js)/)?.[1] : undefined;
+    return !!theirs && theirs !== mine;
+  } catch { return false; }
+}
