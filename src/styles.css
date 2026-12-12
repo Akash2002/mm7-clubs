@@ -140,6 +140,17 @@ table { width: 100%; border-collapse: collapse; }
 .sort { font-size: 11px; font-weight: 500; color: inherit; padding: 2px 0; border-radius: 3px; white-space: nowrap; }
 .sort:hover { color: var(--chalk); }
 .rows th[aria-sort="ascending"], .rows th[aria-sort="descending"] { color: var(--chalk); }
+/* Wide table: every stat as a column, grouped, scrolled sideways with the name pinned. */
+.wide { --who: 216px; }
+.wide th:first-child, .wide td:first-child { min-width: var(--who); max-width: var(--who); overflow: hidden; text-overflow: ellipsis; box-shadow: inset -1px 0 var(--rule); }
+.wide thead tr:last-child th { height: auto; padding-block: 5px; vertical-align: bottom; white-space: normal; min-width: 58px; max-width: 104px; line-height: 1.2; }
+.wide thead tr:last-child th:first-child { max-width: var(--who); }
+.wide .sort { white-space: normal; text-align: inherit; }
+.wide .gs { border-left: 1px solid var(--rule-strong); }
+.wide tr.groups th { height: 24px; padding-left: 8px; text-align: left; background: var(--raised); color: var(--chalk); font-weight: 650; }
+.wide tr.groups th:first-child { background: var(--raised); box-shadow: none; }
+.wide tr.groups span { position: sticky; left: calc(var(--who) + 8px); }
+.wide tr.groups small { margin-left: 4px; font-size: 10.5px; font-weight: 500; color: var(--text-3); }
 .log tr[data-tone="good"] td { background-image: linear-gradient(rgb(31 181 107 / calc(var(--tone, 1) * 0.2)), rgb(31 181 107 / calc(var(--tone, 1) * 0.2))); }
 .log tr[data-tone="bad"] td { background-image: linear-gradient(rgb(217 59 65 / calc(var(--tone, 1) * 0.2)), rgb(217 59 65 / calc(var(--tone, 1) * 0.2))); }
 
@@ -252,4 +263,9 @@ table { width: 100%; border-collapse: collapse; }
 }
 @media (prefers-reduced-motion: no-preference) {
   a, button { transition: background-color 140ms, color 140ms, border-color 140ms; }
+}
+
+@media (max-width: 620px) {
+  .wide { --who: 132px; }
+  .wide td.who .dim { display: none; }
 }

@@ -283,12 +283,12 @@ export function useSort(key: string, asc = false) {
   const change = (k: string, text = false) => setSort(s => (s.key === k ? { key: k, asc: !s.asc } : { key: k, asc: text }));
   return [sort, change] as const;
 }
-export function SortTh({ id, sort, change, text, left, title, children }: { id: string; sort: Sort; change: (key: string, text?: boolean) => void; text?: boolean; left?: boolean; title?: string; children: ReactNode }) {
+export function SortTh({ id, sort, change, text, left, start, title, children }: { id: string; sort: Sort; change: (key: string, text?: boolean) => void; text?: boolean; left?: boolean; /** first column of a group */ start?: boolean; title?: string; children: ReactNode }) {
   const on = sort.key === id;
   return (
-    <th className={left ? 'l' : undefined} aria-sort={on ? (sort.asc ? 'ascending' : 'descending') : 'none'}>
+    <th className={[left && 'l', start && 'gs'].filter(Boolean).join(' ') || undefined} aria-sort={on ? (sort.asc ? 'ascending' : 'descending') : 'none'}>
       <button className="sort" onClick={() => change(id, text)} title={title ?? 'Sort'}>
-        {on && <span aria-hidden="true">{sort.asc ? '↑ ' : '↓ '}</span>}{children}
+        {on && <span aria-hidden="true">{sort.asc ? '↑\u00a0' : '↓\u00a0'}</span>}{children}
       </button>
     </th>
   );

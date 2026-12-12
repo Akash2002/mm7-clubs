@@ -67,6 +67,12 @@ Written 9 Dec 2026, before the build. The three concepts (A club sheet, B matchd
 - Player page: the squad rank ("1st of 6") became a percentile, 1 to 99 with no percent sign, against players of the same position in the community's FC 27 dataset (about 3,600 players with five or more matches, 17–19 Sep 2026). Higher is always better; stats where more is worse are flipped. `collector/reference.ts` rebuilds the table.
 - Shot zones (inside and outside the box, on and off target) and pass directions (backward, sideways, forward, with success rate) are drawn on a pitch and replace their rows. EA gives no coordinates, so these are zone and direction breakdowns, not maps.
 
+## Added 12 Dec 2026
+
+- Overview, Members: one wide table, a row per member and a column per stat (EA's totals with the club, then every stat from the saved matches in range, grouped). Name pinned, scrolls sideways, every column sorts, Per game · Per 90 · Total switch, chips narrow the groups.
+- Table headers sort with an arrow before the label; a second click flips the direction.
+- An open page refetches the data every two minutes and on return to the tab, and reloads itself when a newer build is published.
+
 ## Data
 
 - A collector polls EA, saves each match's raw response once (by match id), and compiles one `db.json` the site reads. Raw responses keep every field, including undecoded event codes.

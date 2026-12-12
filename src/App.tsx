@@ -88,7 +88,7 @@ export function App() {
         {seg[0] === 'players' ? <Players db={db} ms={ms} mode={mode} setMode={setMode} rangeLabel={rangeLabel} />
           : seg[0] === 'player' ? <Player key={seg[1]} db={db} reference={ref} ms={ms} name={decodeURIComponent(seg[1] ?? '')} mode={mode} setMode={setMode} rangeLabel={rangeLabel} />
           : seg[0] === 'matches' || seg[0] === 'match' ? <Matches db={db} selected={seg[0] === 'match' ? seg[1] : undefined} player={query.get('p') ?? undefined} open={seg[0] === 'match'} />
-          : <Overview db={db} ms={ms} rangeLabel={rangeLabel} />}
+          : <Overview db={db} ms={ms} mode={mode} setMode={setMode} rangeLabel={rangeLabel} />}
       </main>
 
       <footer className="foot">
