@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { load, newBuild, type DB } from './data';
 
-/** Address of the relay that starts a collection on GitHub (see relay/). Empty: the button only reloads what is already published. */
+/** Address of the relay that starts a collection on GitHub (see supabase/functions/mm7-refresh). Empty: the button only reloads what is already published. */
 export const RELAY: string = import.meta.env.VITE_RELAY ?? '';
 
 type Stage = 'idle' | 'asking' | 'queued' | 'collecting' | 'saving' | 'publishing' | 'loading' | 'done' | 'failed';

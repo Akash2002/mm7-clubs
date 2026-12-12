@@ -71,7 +71,7 @@ Written 9 Dec 2026, before the build. The three concepts (A club sheet, B matchd
 
 - Overview, Members: EA's lifetime figures only, with a Per game · Total switch that divides the counts by lifetime games (314 goals in 300 games reads 1.05). No per 90: EA gives no lifetime minutes.
 - Players: one wide table, a row per player and a column per stat from the saved matches in range, grouped, name pinned, scrolls sideways, colour by column, every column sorts, opponent average as the last row. Tick boxes compare two to four players.
-- Refresh button in the top bar (key R): asks the relay in `relay/` to start a collection, shows the run's stage as a fill inside the button, then loads the new data.
+- Refresh button in the top bar (key R): asks the relay in `supabase/functions/mm7-refresh` to start a collection, shows the run's stage as a fill inside the button, then loads the new data.
 - Table headers sort with an arrow before the label; a second click flips the direction.
 - An open page refetches the data every two minutes and on return to the tab, and reloads itself when a newer build is published.
 
