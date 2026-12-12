@@ -93,8 +93,9 @@ export async function loadReference(): Promise<Reference | null> {
   try { const res = await fetch('data/reference.json'); return res.ok ? await res.json() : null; } catch { return null; }
 }
 
-export async function load(): Promise<DB> {
-  const res = await fetch(`data/db.json?t=${Math.floor(Date.now() / 60000)}`);
+/** `fresh` skips every cache; otherwise the address changes once a minute. */
+export async function load(fresh = false): Promise<DB> {
+  const res = await fetch(`data/db.json?t=${fresh ? Date.now() : Math.floor(Date.now() / 60000)}`, fresh ? { cache: 'no-store' } : undefined);
   if (!res.ok) throw new Error(`Could not load the data (${res.status})`);
   return res.json();
 }

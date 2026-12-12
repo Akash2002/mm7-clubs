@@ -45,6 +45,36 @@ main { flex: 1; min-width: 0; }
 .seg button:first-child { border-left: 0; }
 .seg button:hover { background: var(--hover); }
 .seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 650; }
+/* Refresh button: the fill is the progress, the icon turns while it works. */
+.refresh { --p: 0; --t: 0s; position: relative; isolation: isolate; display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px 0 9px; border: 1px solid var(--rule-strong); border-radius: 6px; overflow: hidden; flex: none; width: 92px; color: var(--chalk-2); font-weight: 500; white-space: nowrap; }
+.refresh:not(.idle) { width: 184px; }
+.refresh:hover { border-color: var(--accent); color: var(--chalk); }
+.refresh svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.refresh .fill { position: absolute; z-index: -1; inset: 0 auto 0 0; width: calc(var(--p) * 100%); opacity: 0; background: color-mix(in srgb, var(--accent) 30%, transparent); box-shadow: inset -2px 0 var(--accent); }
+.refresh.busy { border-color: color-mix(in srgb, var(--accent) 60%, var(--rule-strong)); color: var(--chalk); cursor: progress; }
+.refresh.busy .fill, .refresh.done .fill, .refresh.failed .fill { opacity: 1; }
+.refresh.done .fill { background: color-mix(in srgb, var(--concrete) 16%, transparent); box-shadow: none; }
+.refresh.done.found { border-color: #1fb56b; color: #7be0ae; }
+.refresh.done.found .fill { background: rgb(31 181 107 / 0.22); }
+.refresh.failed { border-color: #d93b41; color: #f0a3a6; }
+.refresh.failed .fill { background: rgb(217 59 65 / 0.2); box-shadow: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .refresh { transition: width 320ms cubic-bezier(0.2, 0.8, 0.3, 1), border-color 200ms, color 200ms; }
+  .refresh .fill { transition: width var(--t) cubic-bezier(0.16, 0.8, 0.3, 1), opacity 300ms, background-color 300ms; }
+  .refresh.idle .fill { transition: opacity 300ms; }
+  .refresh .arrows { transform-origin: 8px 8px; transition: transform 400ms cubic-bezier(0.3, 1.4, 0.5, 1); }
+  .refresh.idle:hover .arrows { transform: rotate(180deg); }
+  .refresh.busy .arrows { animation: refresh-turn 900ms cubic-bezier(0.6, 0.1, 0.4, 0.9) infinite; }
+  .refresh.busy .fill::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 20%, rgb(255 255 255 / 0.2) 50%, transparent 80%) 0 0 / 80px 100% no-repeat; animation: refresh-sheen 1.3s linear infinite; }
+  .refresh .word { display: inline-block; animation: refresh-word 260ms cubic-bezier(0.2, 0.8, 0.3, 1); }
+  .refresh .check { stroke-dasharray: 16; animation: refresh-check 380ms 80ms cubic-bezier(0.3, 0.8, 0.3, 1) backwards; }
+  .refresh.done, .refresh.failed { animation: refresh-pop 420ms cubic-bezier(0.3, 1.6, 0.5, 1); }
+}
+@keyframes refresh-turn { to { transform: rotate(360deg); } }
+@keyframes refresh-sheen { from { background-position: -80px 0; } to { background-position: calc(100% + 80px) 0; } }
+@keyframes refresh-word { from { opacity: 0; transform: translateY(7px); } }
+@keyframes refresh-check { from { stroke-dashoffset: 16; } }
+@keyframes refresh-pop { 40% { transform: scale(1.05); } }
 .find { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 230px; height: 30px; padding: 0 9px; background: var(--field); border: 1px solid var(--rule-strong); color: var(--text-3); flex: none; }
 .find:hover { border-color: var(--accent); }
 
@@ -154,6 +184,16 @@ table { width: 100%; border-collapse: collapse; }
 .log tr[data-tone="good"] td { background-image: linear-gradient(rgb(31 181 107 / calc(var(--tone, 1) * 0.2)), rgb(31 181 107 / calc(var(--tone, 1) * 0.2))); }
 .log tr[data-tone="bad"] td { background-image: linear-gradient(rgb(217 59 65 / calc(var(--tone, 1) * 0.2)), rgb(217 59 65 / calc(var(--tone, 1) * 0.2))); }
 
+/* Players table: the wide table plus compare ticks, colour by column and an opponent row. */
+.squad { --who: 252px; }
+.squad td.who .tick { width: 20px; height: 20px; padding: 0; justify-content: center; border-radius: 5px; margin-right: 9px; vertical-align: middle; }
+.squad td .dots { display: block; }
+.squad thead tr:last-child th:not([aria-sort]) { padding-bottom: 7px; }
+.squad td.n { color: var(--chalk); }
+.squad tr.groups span.plain { position: static; font-weight: 500; color: var(--text-3); }
+.squad tfoot td { background: #0d0d0d; color: var(--concrete); border-top: 1px solid var(--rule-strong); }
+.squad tfoot td.who b { color: var(--concrete); }
+
 /* Squad matrix */
 .matrix th, .matrix td { border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
 .matrix th:last-child, .matrix td:last-child { border-right: 0; }
@@ -240,6 +280,8 @@ table { width: 100%; border-collapse: collapse; }
   .tabs a { min-height: 38px; }
   .tabs kbd, .find kbd, .sheet-foot { display: none; }
   .find { width: auto; flex: 1; min-width: 120px; }
+  .refresh.idle .word { display: none; }
+  .refresh.idle { width: 32px; padding: 0 8px; }
   .top .seg { order: 2; flex-basis: 100%; }
   .top .seg button { flex: 1; padding: 0 6px; }
   .rail { position: static; max-height: none; border-right: 0; }
@@ -267,5 +309,6 @@ table { width: 100%; border-collapse: collapse; }
 
 @media (max-width: 620px) {
   .wide { --who: 132px; }
+  .squad { --who: 158px; }
   .wide td.who .dim { display: none; }
 }

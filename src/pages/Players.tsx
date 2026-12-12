@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { MODES, POS, squad, type DB, type Match, type Mode, type Row } from '../data';
-import { CHIPS, GROUPS, S, byGroup, format, groupEmpty, value } from '../stats';
-import { Approx, Chips, Radar, Rating, RatingDots, SERIES, Seg, heat, href, playerPath, type Axis } from '../ui';
+import { CHIPS, GROUPS, S, byGroup, format, groupEmpty, value, type Stat } from '../stats';
+import { Approx, Chips, Radar, RatingDots, SERIES, Seg, SortTh, go, heat, href, playerPath, sortBy, useSort, type Axis } from '../ui';
 
 const per = (key: string) => (rows: Row[]) => value(S[key], rows, 'game') ?? 0;
 const AXES: Axis[] = [
@@ -12,7 +12,7 @@ const AXES: Axis[] = [
   { label: 'Players beaten', of: per('beaten'), text: v => `${v.toFixed(1)} a game` },
   { label: 'Tackles + interceptions', of: rows => per('tackles')(rows) + per('interceptions')(rows), text: v => `${v.toFixed(1)} a game` },
 ];
-const MODE_WORDS: Record<Mode, string> = { game: 'a game', p90: 'per 90', total: 'in total' };
+const MODE_WORDS: Record<Mode, string> = { game: 'per game', p90: 'per 90', total: 'totals' };
 
 export function Players({ db, ms, mode, setMode, rangeLabel }: { db: DB; ms: Match[]; mode: Mode; setMode: (m: Mode) => void; rangeLabel: string }) {
   const [chips, setChips] = useState<string[]>([]);
@@ -26,6 +26,13 @@ export function Players({ db, ms, mode, setMode, rangeLabel }: { db: DB; ms: Mat
   const groups = (chips.length ? GROUPS.filter(g => CHIPS.some(([chip, gs]) => chips.includes(chip) && gs.includes(g))) : [...GROUPS])
     .filter(g => g !== 'Goalkeeping' || !groupEmpty(g, all.flatMap(p => p.rows)));
   const oldest = [...ms].reverse();
+  const [stored, change] = useSort('s:rating');
+  const table = groups.map(g => ({ name: g as string, stats: byGroup(g) }));
+  const stats = table.flatMap(g => g.stats);
+  const sorting = stats.find(st => `s:${st.key}` === stored.key);
+  const sort = sorting || ['name', 'pos', 'games'].includes(stored.key) ? stored : { key: 's:rating', asc: false };
+  const rows = sortBy(cols, sort, p => (sort.key === 'name' ? p.name : sort.key === 'pos' ? POS[p.pos] : sort.key === 'games' ? p.rows.length : value(sorting ?? S.rating, p.rows, mode)));
+  const column = (st: Stat) => cols.map(p => value(st, p.rows, mode));
 
   const toggle = (name: string) => setSlots(cur => {
     if (cur.includes(name)) return cur.map(s => (s === name ? null : s));
@@ -60,48 +67,56 @@ export function Players({ db, ms, mode, setMode, rangeLabel }: { db: DB; ms: Mat
       )}
 
       <div className="scroll">
-        <table className="matrix">
+        <table className="rows wide squad">
           <thead>
+            <tr className="groups">
+              <th><span className="plain">{all.length} played in {rangeLabel.toLowerCase()} ({ms.length} {ms.length === 1 ? 'match' : 'matches'})</span></th>
+              <th colSpan={3} />
+              {table.map(g => <th key={g.name} className="gs" colSpan={g.stats.length}><span>{g.name} <small>{MODE_WORDS[mode]}</small></span></th>)}
+            </tr>
             <tr>
-              <th><span className="dim">{all.length} played in {rangeLabel.toLowerCase()} ({ms.length} {ms.length === 1 ? 'match' : 'matches'}).<br />Tick two to four to compare.</span></th>
-              {cols.map(p => {
-                const on = slots.includes(p.name);
-                const avg = value(S.rating, p.rows, 'game');
-                return (
-                  <th key={p.name} className="ph">
-                    <a href={href(playerPath(p.name))}><b>{p.name}</b></a>
-                    <span className="pn">{p.member ? `${p.member.pro} · ${p.member.ovr} OVR` : 'No longer a member'}</span>
-                    <div className="line"><span>{POS[p.pos]}</span><Rating v={avg} /><span>{p.rows.length}/{ms.length}</span></div>
-                    <RatingDots points={oldest.map(m => { const r = m.us.find(x => x.n === p.name); return r ? { r: r.r, label: m.opp.name } : null; })} />
-                    <button className={`tick${on ? ' on' : ''}`} aria-pressed={on} disabled={!on && !slots.includes(null)} onClick={() => toggle(p.name)}>
-                      <i style={on ? { background: colourOf(p.name), borderColor: colourOf(p.name) } : undefined} />Compare
-                    </button>
-                  </th>
-                );
-              })}
-              <th className="ph"><b className="quiet">Opponent</b><span className="pn">average human player</span></th>
+              <SortTh id="name" sort={sort} change={change} text title="Sort by name">Player</SortTh>
+              <SortTh id="pos" sort={sort} change={change} text left title="Sort by position">Pos</SortTh>
+              <SortTh id="games" sort={sort} change={change} title="Sort by matches played in range">Games</SortTh>
+              <th className="l">Ratings, oldest first</th>
+              {table.map(g => g.stats.map((st, i) => (
+                <SortTh key={st.key} id={`s:${st.key}`} sort={sort} change={change} start={!i} title={`Sort by ${st.label.toLowerCase()}`}>{st.label}<Approx s={st} /></SortTh>
+              )))}
             </tr>
           </thead>
           <tbody>
-            {groups.map(g => [
-              <tr key={g} className="grp"><td colSpan={cols.length + 2}>{g}</td></tr>,
-              ...byGroup(g).map(s => {
-                const vals = cols.map(p => value(s, p.rows, mode));
-                return (
-                  <tr key={s.key}>
-                    <td>{s.label}<Approx s={s} /></td>
-                    {cols.map((p, i) => (
-                      <td key={p.name} style={heat(vals[i], vals, s.hi)} title={`${p.name} · ${s.label}: ${format(s, vals[i], mode)}${s.kind === 'count' ? ` ${MODE_WORDS[mode]}` : ''}`}>{format(s, vals[i], mode)}</td>
-                    ))}
-                    <td className="ref">{format(s, value(s, opp, mode), mode)}</td>
-                  </tr>
-                );
-              }),
-            ])}
+            {rows.map(p => {
+              const on = slots.includes(p.name);
+              return (
+                <tr key={p.name} className="link" onClick={() => go(playerPath(p.name))}>
+                  <td className="who">
+                    <button className={`tick${on ? ' on' : ''}`} aria-pressed={on} aria-label={`Compare ${p.name}`} title="Compare" disabled={!on && !slots.includes(null)} onClick={e => { e.stopPropagation(); toggle(p.name); }}>
+                      <i style={on ? { background: colourOf(p.name), borderColor: colourOf(p.name) } : undefined} />
+                    </button>
+                    <a href={href(playerPath(p.name))} onClick={e => e.stopPropagation()}><b>{p.name}</b></a>
+                    <span className="dim">{p.member ? `${p.member.pro} · ${p.member.ovr}` : 'left the club'}</span>
+                  </td>
+                  <td className="l"><span className="pos">{POS[p.pos]}</span></td>
+                  <td className="n">{p.rows.length}/{ms.length}</td>
+                  <td className="l"><RatingDots points={oldest.map(m => { const r = m.us.find(x => x.n === p.name); return r ? { r: r.r, label: m.opp.name } : null; })} /></td>
+                  {table.map(g => g.stats.map((st, i) => {
+                    const v = value(st, p.rows, mode);
+                    return <td key={st.key} className={`n${i ? '' : ' gs'}`} style={heat(v, column(st), st.hi)} title={`${p.name} · ${st.label}`}>{format(st, v, mode)}</td>;
+                  }))}
+                </tr>
+              );
+            })}
           </tbody>
+          <tfoot>
+            <tr>
+              <td className="who"><b className="quiet">Opponent</b><span className="dim">average human player</span></td>
+              <td colSpan={3} />
+              {table.map(g => g.stats.map((st, i) => <td key={st.key} className={`n${i ? '' : ' gs'}`}>{format(st, value(st, opp, mode), mode)}</td>))}
+            </tr>
+          </tfoot>
         </table>
       </div>
-      <p className="note">Colour compares the players shown, row by row. A "~" marks stats whose event codes are only partly decoded, so counts can be low.</p>
+      <p className="note">Colour compares the players shown, column by column. Tick the box by two to four names to compare them. A "~" marks stats whose event codes are only partly decoded, so counts can be low.</p>
     </>
   );
 }

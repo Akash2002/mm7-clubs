@@ -1,27 +1,29 @@
 import { useState } from 'react';
-import { MODES, POS, result, squad, type DB, type Match, type Member, type Mode, type Row } from '../data';
-import { CHIPS, GROUPS, byGroup, format, groupEmpty, value, type Stat } from '../stats';
-import { Approx, Block, Chips, Crest, KV, MirrorHead, MirrorRow, PitchThirds, Rating, ResultPill, Seg, SortTh, TeamMirror, go, href, matchPath, playerPath, sortBy, useSort } from '../ui';
+import { POS, result, type DB, type Match, type Member } from '../data';
+import { Block, Crest, KV, MirrorHead, MirrorRow, PitchThirds, Rating, ResultPill, Seg, SortTh, TeamMirror, go, href, matchPath, playerPath, sortBy, useSort } from '../ui';
 
-const COLUMNS: [string, (m: Member) => number, (v: number) => string, boolean?][] = [
-  ['Games', m => m.gp, String],
-  ['Win %', m => m.winRate, v => `${v}%`],
-  ['Goals', m => m.goals, String],
-  ['Assists', m => m.assists, String],
-  ['MOTM', m => m.motm, String],
-  ['Shot %', m => m.shotPct, v => `${v}%`],
-  ['Passes', m => m.passes, String],
-  ['Pass %', m => m.passPct, v => `${v}%`],
-  ['Tackles', m => m.tackles, String],
-  ['Tackle %', m => m.tacklePct, v => `${v}%`],
-  ['Clean sheets', m => m.cleanSheets, String],
-  ['Red cards', m => m.red, String, false],
+/** EA's lifetime figures for each member. Counts can be shown per game played; rates stay as they are. */
+type Scale = 'game' | 'total';
+const whole = String, pct = (v: number) => `${v}%`;
+const COLUMNS: { label: string; get: (m: Member) => number; kind: 'games' | 'count' | 'rate'; dp?: number; hi?: boolean }[] = [
+  { label: 'Games', get: m => m.gp, kind: 'games' },
+  { label: 'Win %', get: m => m.winRate, kind: 'rate' },
+  { label: 'Goals', get: m => m.goals, kind: 'count' },
+  { label: 'Assists', get: m => m.assists, kind: 'count' },
+  { label: 'MOTM', get: m => m.motm, kind: 'count' },
+  { label: 'Shot %', get: m => m.shotPct, kind: 'rate' },
+  { label: 'Passes', get: m => m.passes, kind: 'count', dp: 1 },
+  { label: 'Pass %', get: m => m.passPct, kind: 'rate' },
+  { label: 'Tackles', get: m => m.tackles, kind: 'count' },
+  { label: 'Tackle %', get: m => m.tacklePct, kind: 'rate' },
+  { label: 'Clean sheets', get: m => m.cleanSheets, kind: 'count' },
+  { label: 'Red cards', get: m => m.red, kind: 'count', hi: false },
 ];
+const SCALES: [Scale, string][] = [['game', 'Per game'], ['total', 'Total']];
+const storedScale = (): Scale => { try { return localStorage.getItem('mm7.members') === 'total' ? 'total' : 'game'; } catch { return 'game'; } };
 
-const MODE_WORDS: Record<Mode, string> = { game: 'per game', p90: 'per 90', total: 'totals' };
-
-export function Overview({ db, ms, mode, setMode, rangeLabel }: { db: DB; ms: Match[]; mode: Mode; setMode: (m: Mode) => void; rangeLabel: string }) {
-  const [chips, setChips] = useState<string[]>([]);
+export function Overview({ db, ms, rangeLabel }: { db: DB; ms: Match[]; rangeLabel: string }) {
+  const [scale, setScale] = useState<Scale>(storedScale);
   const { club } = db;
   const [sort, change] = useSort('Games');
   const n = ms.length;
@@ -31,24 +33,12 @@ export function Overview({ db, ms, mode, setMode, rangeLabel }: { db: DB; ms: Ma
   const strip = [...ms.slice(0, 10)].reverse();
   const note = `per game, ${rangeLabel.toLowerCase()}`;
   const one = (v: number | null) => (v === null ? '–' : v.toFixed(1));
-  // One row per member: EA's totals with the club, then every stat from the saved matches in range.
-  const played = new Map(squad(ms, db.members).map(p => [p.name, p.rows as Row[]]));
-  const rowsOf = (m: Member) => played.get(m.name) ?? [];
-  const everyRow = [...played.values()].flat();
-  const groups = (chips.length ? GROUPS.filter(g => CHIPS.some(([chip, gs]) => chips.includes(chip) && gs.includes(g))) : [...GROUPS])
-    .filter(g => g !== 'Goalkeeping' || !groupEmpty(g, everyRow))
-    .map(g => ({ name: g as string, stats: byGroup(g) }));
-  const stats = groups.flatMap(g => g.stats);
-  const of = (st: Stat, m: Member) => (rowsOf(m).length ? value(st, rowsOf(m), mode) : null);
-  const column = COLUMNS.find(c => c[0] === sort.key);
-  const stat = sort.key.startsWith('s:') ? stats.find(st => st.key === sort.key.slice(2)) : undefined;
-  const known = ['name', 'pos', 'rating', 'saved'].includes(sort.key) || !!column || !!stat;
-  const by = known ? sort : { key: 'Games', asc: false };
-  const members = sortBy(db.members, by, m => (
-    by.key === 'name' ? m.name : by.key === 'pos' ? POS[m.pos] ?? '' : by.key === 'rating' ? m.rating
-      : by.key === 'saved' ? rowsOf(m).length : stat ? of(stat, m) : (column ?? COLUMNS[0])[1](m)));
-  const best = COLUMNS.map(([, get, , hi]) => (hi === false ? null : Math.max(...members.map(get))));
-  const top = new Map(stats.filter(st => st.hi).map(st => [st.key, Math.max(0, ...members.map(m => of(st, m) ?? 0))]));
+  // Lifetime counts divided by lifetime games when "Per game" is chosen: 314 goals in 300 games reads 1.05.
+  const shown = (c: typeof COLUMNS[number], m: Member) => (c.kind === 'count' && scale === 'game' ? (m.gp ? c.get(m) / m.gp : 0) : c.get(m));
+  const text = (c: typeof COLUMNS[number], v: number) => (c.kind === 'rate' ? pct(v) : c.kind === 'count' && scale === 'game' ? v.toFixed(c.dp ?? 2) : whole(v));
+  const column = COLUMNS.find(c => c.label === sort.key);
+  const members = sortBy(db.members, sort, m => (sort.key === 'name' ? m.name : sort.key === 'pos' ? POS[m.pos] ?? '' : sort.key === 'rating' ? m.rating : shown(column ?? COLUMNS[0], m)));
+  const best = COLUMNS.map(c => (c.hi === false ? null : Math.max(...members.map(m => shown(c, m)))));
 
   return (
     <>
@@ -120,29 +110,18 @@ export function Overview({ db, ms, mode, setMode, rangeLabel }: { db: DB; ms: Ma
       </div>
 
       <div className="bar wrap">
-        <h2>Members</h2>
-        <Chips options={CHIPS.map(c => c[0])} value={chips} onChange={setChips} />
+        <h2>Members</h2><span className="dim">lifetime with the club, from EA</span>
         <div className="spacer" />
-        <span className="dim">scroll sideways for every stat</span>
-        <Seg label="Scale" small value={mode} options={MODES} onChange={setMode} />
+        <Seg label="Scale" small value={scale} options={SCALES} onChange={v => { setScale(v); try { localStorage.setItem('mm7.members', v); } catch { /* private window */ } }} />
       </div>
       <div className="scroll">
-        <table className="rows wide">
+        <table className="rows">
           <thead>
-            <tr className="groups">
-              <th /><th />
-              <th className="gs" colSpan={COLUMNS.length + 1}><span>With the club <small>all time, from EA</small></span></th>
-              {groups.map((g, i) => <th key={g.name} className="gs" colSpan={g.stats.length + (i ? 0 : 1)}><span>{g.name} <small>{MODE_WORDS[mode]}, {rangeLabel.toLowerCase()}</small></span></th>)}
-            </tr>
             <tr>
-              <SortTh id="name" sort={by} change={change} text title="Sort by name">Player</SortTh>
-              <SortTh id="pos" sort={by} change={change} text left title="Sort by position">Pos</SortTh>
-              <SortTh id="rating" sort={by} change={change} start title="Sort by rating with the club">Rating</SortTh>
-              {COLUMNS.map(c => <SortTh key={c[0]} id={c[0]} sort={by} change={change} title={`Sort by ${c[0].toLowerCase()} with the club`}>{c[0]}</SortTh>)}
-              {groups[0] && <SortTh id="saved" sort={by} change={change} start title="Sort by saved matches played in range">Saved games</SortTh>}
-              {groups.map((g, gi) => g.stats.map((st, i) => (
-                <SortTh key={st.key} id={`s:${st.key}`} sort={by} change={change} start={!i && gi > 0} title={`Sort by ${st.label.toLowerCase()}`}>{st.label}<Approx s={st} /></SortTh>
-              )))}
+              <SortTh id="name" sort={sort} change={change} text title="Sort by name">Player</SortTh>
+              <SortTh id="pos" sort={sort} change={change} text left title="Sort by position">Pos</SortTh>
+              <SortTh id="rating" sort={sort} change={change} title="Sort by rating">Rating</SortTh>
+              {COLUMNS.map(c => <SortTh key={c.label} id={c.label} sort={sort} change={change} title={`Sort by ${c.label.toLowerCase()}${c.kind === 'count' && scale === 'game' ? ' per game' : ''}`}>{c.label}</SortTh>)}
             </tr>
           </thead>
           <tbody>
@@ -150,13 +129,11 @@ export function Overview({ db, ms, mode, setMode, rangeLabel }: { db: DB; ms: Ma
               <tr key={m.name} className="link" onClick={() => go(playerPath(m.name))}>
                 <td className="who"><a href={href(playerPath(m.name))} onClick={e => e.stopPropagation()}><b>{m.name}</b></a><span className="dim">{m.pro} · {m.ovr}</span></td>
                 <td className="l"><span className="pos">{POS[m.pos] ?? ''}</span></td>
-                <td className="gs"><Rating v={m.rating} /></td>
-                {COLUMNS.map(([label, get, text], i) => <td key={label} className={`n${best[i] !== null && best[i]! > 0 && get(m) === best[i] ? ' lead' : ''}`}>{text(get(m))}</td>)}
-                {groups[0] && <td className="n gs">{rowsOf(m).length || '–'}</td>}
-                {groups.map((g, gi) => g.stats.map((st, i) => {
-                  const v = of(st, m);
-                  return <td key={st.key} className={`n${!i && gi > 0 ? ' gs' : ''}${v !== null && v > 0 && v === top.get(st.key) ? ' lead' : ''}`}>{v === null ? '–' : format(st, v, mode)}</td>;
-                }))}
+                <td><Rating v={m.rating} /></td>
+                {COLUMNS.map((c, i) => {
+                  const v = shown(c, m);
+                  return <td key={c.label} className={`n${best[i] !== null && best[i]! > 0 && v === best[i] ? ' lead' : ''}`} title={c.kind === 'count' ? `${c.get(m)} in ${m.gp} games` : undefined}>{text(c, v)}</td>;
+                })}
               </tr>
             ))}
           </tbody>

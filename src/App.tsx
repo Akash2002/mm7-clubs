@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { RefreshButton, useRefresh } from './refresh';
 import { RANGES, day, inRange, load, loadReference, newBuild, result, stamp, type DB, type Mode, type Range, type Reference } from './data';
 import { Crest, Seg, go, href, matchPath, playerPath } from './ui';
 import { Overview } from './pages/Overview';
@@ -39,6 +40,9 @@ export function App() {
   const [mode, setMode] = useStored<Mode>('mm7.mode', 'game', ['game', 'p90', 'total']);
   const [finding, setFinding] = useState(false);
   const { path, query } = useHash();
+  const refresh = useRefresh(db, setDb);
+  const refreshNow = useRef(refresh.run);
+  refreshNow.current = refresh.run;
 
   useEffect(() => { load().then(setDb, e => setError(String(e.message ?? e))); loadReference().then(setRef); }, []);
   // Keeps an open page current: new matches every two minutes and on return to the tab, a new site build on return.
@@ -55,6 +59,7 @@ export function App() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setFinding(true); return; }
       if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest('input, dialog')) return;
       if (e.key === '/') { e.preventDefault(); setFinding(true); }
+      if (e.key.toLowerCase() === 'r') refreshNow.current();
       const tab = TABS[Number(e.key) - 1];
       if (tab) go(tab[0]);
     };
@@ -81,6 +86,7 @@ export function App() {
         </nav>
         <div className="spacer" />
         {active !== '/matches' && <Seg label="Matches included" value={range} options={RANGES} onChange={setRange} />}
+        <RefreshButton {...refresh} latest={db.updated ? stamp(db.updated) : 'not known'} />
         <button className="find" onClick={() => setFinding(true)}><span>Find a player or match</span><kbd>⌘K</kbd></button>
       </header>
 
@@ -88,7 +94,7 @@ export function App() {
         {seg[0] === 'players' ? <Players db={db} ms={ms} mode={mode} setMode={setMode} rangeLabel={rangeLabel} />
           : seg[0] === 'player' ? <Player key={seg[1]} db={db} reference={ref} ms={ms} name={decodeURIComponent(seg[1] ?? '')} mode={mode} setMode={setMode} rangeLabel={rangeLabel} />
           : seg[0] === 'matches' || seg[0] === 'match' ? <Matches db={db} selected={seg[0] === 'match' ? seg[1] : undefined} player={query.get('p') ?? undefined} open={seg[0] === 'match'} />
-          : <Overview db={db} ms={ms} mode={mode} setMode={setMode} rangeLabel={rangeLabel} />}
+          : <Overview db={db} ms={ms} rangeLabel={rangeLabel} />}
       </main>
 
       <footer className="foot">
