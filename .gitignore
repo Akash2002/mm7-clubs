@@ -4,3 +4,4 @@ dist
 *.log
 sample-data
 concepts
+supabase/.temp

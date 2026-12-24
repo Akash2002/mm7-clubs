@@ -160,28 +160,47 @@ export function value(s: Stat, rows: Row[], mode: Mode, games = rows.length): nu
   return secs ? (total / secs) * 5400 : null;
 }
 
-export function format(s: Stat, v: number | null, mode: Mode): string {
+export function format(s: Stat, v: number | null, mode: Mode, fine = false): string {
   if (v === null) return '–';
   if (s.kind === 'ratio') return `${Math.round(v * 100)}%`;
   if (s.kind === 'avg') return v.toFixed(s.dp ?? 1);
   if (mode === 'total') return String(Math.round(v));
-  return v.toFixed(s.dp ?? 1);
+  // `fine`: small figures (club counts per player per 90) get a second decimal, so 0.04 doesn't read 0.0.
+  return v.toFixed(fine && Math.abs(v) < 1 ? Math.max(2, s.dp ?? 1) : s.dp ?? 1);
 }
 
+/** The step the site shows a stat in: figures that look equal on screen compare as level. */
+export function step(s: Stat, mode: Mode): number {
+  if (s.kind === 'ratio') return 0.01;
+  if (s.kind !== 'avg' && mode === 'total') return 1;
+  return 10 ** -(s.dp ?? 1);
+}
+export const toStep = (v: number | null, unit: number) => (v === null ? null : Math.round(v / unit) * unit);
+
 /**
- * Where a value sits among reference players of the same position, 1 to 99. Always "higher is
- * better": for stats where more is worse the scale is flipped. Ties count as half.
+ * Where `v` sits in a spread of 51 quantiles, 1 to 99, interpolating between them. Always "higher is
+ * better": for stats where more is worse the scale is flipped. Values level with quantiles count half.
  */
+export function rankIn(q: number[], v: number, hi: boolean | undefined): number {
+  const n = q.length - 1, eps = 5e-4;
+  let below = 0, level = 0;
+  for (const x of q) { if (x < v - eps) below++; else if (x <= v + eps) level++; }
+  let p: number;
+  if (level) p = (below + level / 2) / q.length;
+  else if (below === 0) p = 0;
+  else if (below === q.length) p = 1;
+  else { const lo = q[below - 1], up = q[below]; p = (below - 1 + (v - lo) / (up - lo)) / n; }
+  p *= 100;
+  return Math.max(1, Math.min(99, Math.round(hi === false ? 100 - p : p)));
+}
+
+/** Where these rows sit among sampled players of one position, 1 to 99 (see rankIn). */
 export function percentile(ref: Reference | null, pos: string, s: Stat, mode: Mode, rows: Row[]): number | null {
   const m = mode === 'p90' ? 'p90' : 'game';
   const table = ref?.q[pos]?.[s.key];
   const v = value(s, rows, m);
   if (!table || v === null) return null;
-  const spread = (m === 'p90' && table.p90) || table.game;
-  let below = 0, level = 0;
-  for (const x of spread) { if (x < v - 5e-4) below++; else if (x <= v + 5e-4) level++; }
-  const p = ((below + level / 2) / spread.length) * 100;
-  return Math.max(1, Math.min(99, Math.round(s.hi === false ? 100 - p : p)));
+  return rankIn((m === 'p90' && table.p90) || table.game, v, s.hi);
 }
 
 /** True when nobody in these rows has anything for the stat's whole group (e.g. no keeper). */

@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { MODES, POS, day, squad, type DB, type Match, type Mode, type PlayerRow, type Reference } from '../data';
-import { GROUPS, S, byGroup, format, groupEmpty, percentile, value, type Stat } from '../stats';
-import { Approx, Block, KV, PassDirections, PitchThirds, Rating, RatingDots, ResultPill, Seg, ShotZones, SortTh, go, href, matchPath, sortBy, useSort } from '../ui';
+import { MODES, POS, day, lastLabel, squad, type DB, type Last, type Mode, type PlayerRow, type Reference } from '../data';
+import { GROUPS, S, byGroup, format, groupEmpty, value, type Stat } from '../stats';
+import { judgePlayer, mixOf, playerSpots } from '../compare';
+import { VerdictRows } from '../spots';
+import { Approx, Block, KV, PassDirections, Pct, PitchThirds, Rating, RatingDots, ResultPill, Seg, ShotZones, SortTh, TierLegend, go, href, matchPath, sortBy, toneClass, toneTitle, useSort } from '../ui';
 
 /** Shown as a graphic instead of as rows, so nothing appears twice. */
 const DRAWN = new Set(['sotIn', 'sotOut', 'offIn', 'offOut', 'fwd', 'fwdAcc', 'side', 'back']);
@@ -22,27 +24,25 @@ const SHORT: Record<string, string> = {
 /** Blocks in a fixed order, packed into columns of similar length. */
 const COLUMNS = [['Output', 'Shooting'], ['Passing'], ['Defending', 'Carrying', 'Goalkeeping'], ['Discipline and set pieces', 'Positioning', 'Decisions']];
 
-export function Player({ db, reference, ms, name, mode, setMode, rangeLabel }: { db: DB; reference: Reference | null; ms: Match[]; name: string; mode: Mode; setMode: (m: Mode) => void; rangeLabel: string }) {
+export function Player({ db, reference, last, name, mode, setMode }: { db: DB; reference: Reference | null; last: Last; name: string; mode: Mode; setMode: (m: Mode) => void }) {
   const [set, setSet] = useState('Attack');
   const [stored, change] = useSort('match');
-  const team = squad(ms, db.members);
-  const me = team.find(p => p.name === name);
+  const me = squad(db.matches, db.members, last).find(p => p.name === name);
   const member = db.members.find(m => m.name === name);
   if (!me && !member) return <p className="empty">Nobody called "{name}" has played for the club in the saved matches.</p>;
   const rows: PlayerRow[] = me?.rows ?? [];
   const avg = rows.length ? value(S.rating, rows, 'game') : null;
-  const oldest = [...ms].reverse();
+  const scope = last ? `last ${rows.length}${rows.length < last ? ` (all they have played)` : ''}` : `all ${rows.length} saved`;
 
-  const pos = me?.pos ?? '';
-  const pool = reference?.players[pos];
+  const mix = mixOf(rows);
+  const sampled = mix.map(([p, share]) => `${reference?.players[p]?.toLocaleString() ?? 0} ${PLURAL[p] ?? p} (${Math.round(share * 100)}%)`).join(' and ');
   const statRow = (s: Stat) => {
-    const p = percentile(reference, pos, s, mode, rows);
-    const band = p === null ? '' : s.hi === undefined ? 'plain' : `p${Math.min(5, Math.floor(p / 20) + 1)}`;
+    const v = judgePlayer(reference, rows, s, mode);
     return (
       <div className="srow" key={s.key}>
         <span>{s.label}<Approx s={s} /></span>
-        <b>{format(s, value(s, rows, mode), mode)}</b>
-        <em className={`pct ${band}`} title={p === null ? undefined : `Percentile among ${PLURAL[pos] ?? 'players'}${s.hi === false ? ' (flipped: fewer is better)' : ''}`}>{p ?? ''}</em>
+        <b className={toneClass(v).trim() || undefined} title={toneTitle(v, s.label, mode)}>{format(s, value(s, rows, mode), mode)}</b>
+        {v ? <Pct v={v} /> : <em />}
       </div>
     );
   };
@@ -58,21 +58,36 @@ export function Player({ db, reference, ms, name, mode, setMode, rangeLabel }: {
           <h1>{name}</h1>
           <div className="meta">
             {member ? <>{member.pro} · <b>{member.ovr}</b> overall · {POS[me?.pos ?? member.pos] ?? ''} · <b>{member.height}</b> cm</> : 'No longer a member'}
-            {' · '}<b>{rows.length}</b> of {ms.length} {ms.length === 1 ? 'match' : 'matches'} in {rangeLabel.toLowerCase()}
+            {' · '}{rows.length ? <>{scope} {rows.length === 1 ? 'match' : 'matches'}, <b>{day(rows[rows.length - 1].match.ts)}</b> to <b>{day(rows[0].match.ts)}</b></> : 'no saved matches'}
           </div>
         </div>
         <div className="form">
           <div className="cap">Average rating <Rating v={avg} dp={2} /></div>
-          <RatingDots width={220} height={30} points={oldest.map(m => { const r = m.us.find(x => x.n === name); return r ? { r: r.r, label: m.opp.name } : null; })} />
+          <RatingDots width={220} height={30} points={rows.slice(0, 40).reverse().map(r => ({ r: r.r, label: r.match.opp.name }))} />
         </div>
       </header>
 
       {rows.length > 0 && (
         <>
           <div className="bar wrap">
-            <h2>In {rangeLabel.toLowerCase()}</h2><span className="dim">{pool ? `Coloured number: percentile among ${pool.toLocaleString()} ${PLURAL[pos]} in the community's FC 27 dataset. Higher is always better.` : ''}</span>
+            <h2>Strengths and weaknesses</h2><span className="dim">{scope} matches, against {sampled} from {reference?.clubsVisited.toLocaleString() ?? 'the'} sampled clubs</span>
             <div className="spacer" />
             <Seg label="Scale" small value={mode} options={MODES} onChange={setMode} />
+          </div>
+          <div className="grid two tops">
+            <Block title="Strengths" note="top 30% of the sample, best first">
+              <VerdictRows list={playerSpots(reference, rows, mode, 'strong', 6)} kind="strong" mode={mode} advice empty={reference ? `Nothing in the top 30% for these positions over the ${lastLabel(last)} matches.` : 'Loading the sample…'} />
+            </Block>
+            <Block title="Weaknesses" note="bottom 30% of the sample, worst first">
+              <VerdictRows list={playerSpots(reference, rows, mode, 'weak', 6)} kind="weak" mode={mode} advice empty={reference ? `Nothing in the bottom 30% for these positions over the ${lastLabel(last)} matches.` : 'Loading the sample…'} />
+            </Block>
+          </div>
+
+          <div className="bar wrap">
+            <h2>Every stat</h2>
+            <TierLegend />
+            <div className="spacer" />
+            <span className="dim">Box beside each: percentile against sampled players in the same positions, higher is better.</span>
           </div>
           <div className="grid four tops">
             {COLUMNS.map((col, i) => (
@@ -146,9 +161,10 @@ export function Player({ db, reference, ms, name, mode, setMode, rangeLabel }: {
               <KV label="Clean sheets · red cards">{member.cleanSheets} · {member.red}</KV>
             </Block>
           </div>
-          <p className="empty">{name} has not played in {rangeLabel.toLowerCase()}. Detailed stats appear once a saved match includes them.</p>
+          <p className="empty">{name} has no saved matches yet. Detailed stats appear once a saved match includes them.</p>
         </>
       )}
     </>
   );
 }
+

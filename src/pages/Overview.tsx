@@ -1,44 +1,70 @@
-import { useState } from 'react';
-import { POS, result, type DB, type Match, type Member } from '../data';
-import { Block, Crest, KV, MirrorHead, MirrorRow, PitchThirds, Rating, ResultPill, Seg, SortTh, TeamMirror, go, href, matchPath, playerPath, sortBy, useSort } from '../ui';
+import { POS, lastLabel, lastMatches, result, type DB, type Last, type Member, type Reference } from '../data';
+import { S, format } from '../stats';
+import { TEAM, clubSpots, judgeClub, judgeTeam } from '../compare';
+import { VerdictRows } from '../spots';
+import { Approx, Block, Crest, KV, Pct, PitchThirds, Rating, ResultPill, SortTh, TierLegend, go, href, matchPath, playerPath, sortBy, toneClass, toneTitle, useSort } from '../ui';
 
-/** EA's lifetime figures for each member. Counts can be shown per game played; rates stay as they are. */
-type Scale = 'game' | 'total';
-const whole = String, pct = (v: number) => `${v}%`;
-const COLUMNS: { label: string; get: (m: Member) => number; kind: 'games' | 'count' | 'rate'; dp?: number; hi?: boolean }[] = [
-  { label: 'Games', get: m => m.gp, kind: 'games' },
-  { label: 'Win %', get: m => m.winRate, kind: 'rate' },
-  { label: 'Goals', get: m => m.goals, kind: 'count' },
-  { label: 'Assists', get: m => m.assists, kind: 'count' },
-  { label: 'MOTM', get: m => m.motm, kind: 'count' },
-  { label: 'Shot %', get: m => m.shotPct, kind: 'rate' },
-  { label: 'Passes', get: m => m.passes, kind: 'count', dp: 1 },
-  { label: 'Pass %', get: m => m.passPct, kind: 'rate' },
-  { label: 'Tackles', get: m => m.tackles, kind: 'count' },
-  { label: 'Tackle %', get: m => m.tacklePct, kind: 'rate' },
-  { label: 'Clean sheets', get: m => m.cleanSheets, kind: 'count' },
-  { label: 'Red cards', get: m => m.red, kind: 'count', hi: false },
+/** The club against the sample, block by block. Counts are per player per 90 so clubs with more humans don't look busier. */
+const BLOCKS: [string, string[]][] = [
+  ['Shooting', ['shots', 'onTarget', 'shotAcc', 'conversion', 'firstTimeGoals']],
+  ['Passing', ['passes', 'passAcc', 'fwd', 'fwdAcc', 'back', 'side', 'shortAcc', 'long', 'longAcc', 'crosses', 'crossAcc', 'through', 'firstTime', 'switches']],
+  ['Carrying', ['dribbles', 'carries', 'beaten', 'skillBeats', 'fouled']],
+  ['Defending', ['tackles', 'tackleAcc', 'interceptions', 'dispossessed', 'aerialsDef', 'aerialsAtt', 'crossesBlocked', 'clean', 'dangerous']],
+  ['Ball won and lost', ['wonD', 'wonM', 'wonA', 'lostD', 'lostM', 'lostA']],
+  ['Discipline and set pieces', ['fouls', 'yellow', 'pens', 'cornersConceded', 'offsidePasses']],
+  ['Decisions and positioning', ['rating', 'best', 'good', 'elsewhere', 'inPos', 'outPos']],
 ];
-const SCALES: [Scale, string][] = [['game', 'Per game'], ['total', 'Total']];
-const storedScale = (): Scale => { try { return localStorage.getItem('mm7.members') === 'total' ? 'total' : 'game'; } catch { return 'game'; } };
 
-export function Overview({ db, ms, rangeLabel }: { db: DB; ms: Match[]; rangeLabel: string }) {
-  const [scale, setScale] = useState<Scale>(storedScale);
+/* ── members: EA's lifetime figures, with the per-game rates and the counts EA's rates imply ── */
+type Col = { id: string; label: string; group: string; get: (m: Member) => number | null; text: (v: number) => string; approx?: string; hi?: boolean };
+const per = (m: Member, n: number) => (m.gp ? n / m.gp : null);
+/** EA's rates are whole percentages of goals per shot, passes and tackles completed per attempt. */
+const implied = (made: number, pct: number) => (pct > 0 ? Math.round(made / (pct / 100)) : null);
+const i0 = (v: number) => Math.round(v).toLocaleString(), d2 = (v: number) => v.toFixed(2), d1 = (v: number) => v.toFixed(1), pc = (v: number) => `${Math.round(v)}%`;
+const COLS: Col[] = [
+  { id: 'gp', group: 'Overall', label: 'Games', get: m => m.gp, text: i0 },
+  { id: 'win', group: 'Overall', label: 'Win %', get: m => m.winRate, text: pc },
+  { id: 'rating', group: 'Overall', label: 'Rating', get: m => m.rating, text: d1 },
+  { id: 'motm', group: 'Overall', label: 'MOTM', get: m => m.motm, text: i0 },
+  { id: 'motmG', group: 'Overall', label: 'MOTM / game', get: m => per(m, m.motm), text: d2 },
+  { id: 'goals', group: 'Scoring', label: 'Goals', get: m => m.goals, text: i0 },
+  { id: 'goalsG', group: 'Scoring', label: 'Goals / game', get: m => per(m, m.goals), text: d2 },
+  { id: 'assists', group: 'Scoring', label: 'Assists', get: m => m.assists, text: i0 },
+  { id: 'assistsG', group: 'Scoring', label: 'Assists / game', get: m => per(m, m.assists), text: d2 },
+  { id: 'gaG', group: 'Scoring', label: 'G+A / game', get: m => per(m, m.goals + m.assists), text: d2 },
+  { id: 'shots', group: 'Scoring', label: 'Shots', get: m => implied(m.goals, m.shotPct), text: i0, approx: 'goals ÷ shot success' },
+  { id: 'shotsG', group: 'Scoring', label: 'Shots / game', get: m => { const s = implied(m.goals, m.shotPct); return s === null ? null : per(m, s); }, text: d1, approx: 'goals ÷ shot success ÷ games' },
+  { id: 'shotPct', group: 'Scoring', label: 'Goals per shot', get: m => m.shotPct, text: pc },
+  { id: 'passes', group: 'Passing', label: 'Passes', get: m => m.passes, text: i0 },
+  { id: 'passesG', group: 'Passing', label: 'Passes / game', get: m => per(m, m.passes), text: d1 },
+  { id: 'passAtt', group: 'Passing', label: 'Attempted', get: m => implied(m.passes, m.passPct), text: i0, approx: 'passes ÷ pass success' },
+  { id: 'passMiss', group: 'Passing', label: 'Misplaced / game', get: m => { const a = implied(m.passes, m.passPct); return a === null ? null : per(m, a - m.passes); }, text: d1, approx: '(attempted − completed) ÷ games', hi: false },
+  { id: 'passPct', group: 'Passing', label: 'Pass %', get: m => m.passPct, text: pc },
+  { id: 'tackles', group: 'Tackling', label: 'Tackles won', get: m => m.tackles, text: i0 },
+  { id: 'tacklesG', group: 'Tackling', label: 'Won / game', get: m => per(m, m.tackles), text: d2 },
+  { id: 'tackleAtt', group: 'Tackling', label: 'Attempted', get: m => implied(m.tackles, m.tacklePct), text: i0, approx: 'tackles ÷ tackle success' },
+  { id: 'tackleAttG', group: 'Tackling', label: 'Attempted / game', get: m => { const a = implied(m.tackles, m.tacklePct); return a === null ? null : per(m, a); }, text: d1, approx: 'tackles ÷ tackle success ÷ games' },
+  { id: 'tacklePct', group: 'Tackling', label: 'Tackle %', get: m => m.tacklePct, text: pc },
+  { id: 'cs', group: 'Other', label: 'Clean sheets', get: m => m.cleanSheets, text: i0 },
+  { id: 'red', group: 'Other', label: 'Red cards', get: m => m.red, text: i0, hi: false },
+];
+const COL_GROUPS = [...new Set(COLS.map(c => c.group))];
+
+export function Overview({ db, reference, last }: { db: DB; reference: Reference | null; last: Last }) {
   const { club } = db;
-  const [sort, change] = useSort('Games');
+  const ms = lastMatches(db.matches, last);
+  const [sort, change] = useSort('gp');
   const n = ms.length;
-  const us = ms.flatMap(m => m.us), them = ms.flatMap(m => m.them);
+  const us = ms.flatMap(m => m.us);
   const w = ms.filter(m => result(m) === 'W').length, d = ms.filter(m => result(m) === 'D').length;
   const gf = ms.reduce((s, m) => s + m.gf, 0), ga = ms.reduce((s, m) => s + m.ga, 0);
   const strip = [...ms.slice(0, 10)].reverse();
-  const note = `per game, ${rangeLabel.toLowerCase()}`;
-  const one = (v: number | null) => (v === null ? '–' : v.toFixed(1));
-  // Lifetime counts divided by lifetime games when "Per game" is chosen: 314 goals in 300 games reads 1.05.
-  const shown = (c: typeof COLUMNS[number], m: Member) => (c.kind === 'count' && scale === 'game' ? (m.gp ? c.get(m) / m.gp : 0) : c.get(m));
-  const text = (c: typeof COLUMNS[number], v: number) => (c.kind === 'rate' ? pct(v) : c.kind === 'count' && scale === 'game' ? v.toFixed(c.dp ?? 2) : whole(v));
-  const column = COLUMNS.find(c => c.label === sort.key);
-  const members = sortBy(db.members, sort, m => (sort.key === 'name' ? m.name : sort.key === 'pos' ? POS[m.pos] ?? '' : sort.key === 'rating' ? m.rating : shown(column ?? COLUMNS[0], m)));
-  const best = COLUMNS.map(c => (c.hi === false ? null : Math.max(...members.map(m => shown(c, m)))));
+  const col = COLS.find(c => c.id === sort.key);
+  const members = sortBy(db.members, sort, m => (sort.key === 'name' ? m.name : sort.key === 'pos' ? POS[m.pos] ?? '' : (col ?? COLS[0]).get(m)));
+  const best = COLS.map(c => { const vs = db.members.map(c.get).filter((v): v is number => v !== null); return vs.length ? (c.hi === false ? Math.min(...vs) : Math.max(...vs)) : null; });
+  const sample = reference ? `${reference.clubs.n.toLocaleString()} randomly sampled clubs` : 'the sample';
+  const humans = n ? us.length / n : 0;
+  const of = 'sampled clubs';
 
   return (
     <>
@@ -51,7 +77,7 @@ export function Overview({ db, ms, rangeLabel }: { db: DB; ms: Match[]; rangeLab
           </div>
         </div>
         <div className="form">
-          <div className="cap">{rangeLabel} <b>{w}W {d}D {n - w - d}L</b> · goals <b>{gf}–{ga}</b></div>
+          <div className="cap">{last ? `Last ${n}` : `All ${n} saved`} <b>{w}W {d}D {n - w - d}L</b> · goals <b>{gf}–{ga}</b></div>
           <div className="strip">
             {strip.map(m => (
               <a key={m.id} className="cell" href={href(matchPath(m.id))} title={`${m.opp.name}${m.dnf ? ' (ended by a team quitting)' : ''}`}>
@@ -62,66 +88,87 @@ export function Overview({ db, ms, rangeLabel }: { db: DB; ms: Match[]; rangeLab
         </div>
       </header>
 
-      <div className="grid four">
-        <Block title="Season" note="league, from EA">
-          <KV label="Played">{club.season.played}</KV>
-          <KV label="Won · drawn · lost">{club.season.wins} · {club.season.ties} · {club.season.losses}</KV>
-          <KV label="Points">{club.season.points}</KV>
-          <KV label="Goals for · against">{club.season.goals} · {club.season.goalsAgainst}</KV>
-          <KV label="Clean sheets">{club.season.cleanSheets}</KV>
-          <KV label="Promotions · relegations">{club.season.promotions} · {club.season.relegations}</KV>
-          <KV label="Best division this season">{club.season.bestDivision}</KV>
+      <div className="bar wrap">
+        <h2>What we do well, and what to work on</h2>
+        <span className="dim">our {last ? `last ${n}` : `${n} saved`} matches against {sample}</span>
+      </div>
+      <div className="grid three tops">
+        <Block title="Keep doing" note="top 30% of clubs">
+          <VerdictRows list={clubSpots(reference, us, 'strong')} kind="strong" mode="p90" who="MM7" advice fine of={of} empty={reference ? 'Nothing in the top 30% of clubs.' : 'Loading the sample…'} />
         </Block>
-        <Block title="Attack" note={note}>
-          <MirrorHead left="MM7" right="Opponents" />
-          <MirrorRow label="Goals" hi a={n ? gf / n : null} b={n ? ga / n : null} text={one} />
-          <TeamMirror keys={['shots', 'onTarget', 'sotIn', 'shotAcc', 'through', 'beaten']} us={us} them={them} games={n} mode="game" />
+        <Block title="Work on" note="bottom 30% of clubs">
+          <VerdictRows list={clubSpots(reference, us, 'weak')} kind="weak" mode="p90" who="MM7" advice fine of={of} empty={reference ? 'Nothing in the bottom 30% of clubs.' : 'Loading the sample…'} />
         </Block>
-        <Block title="Defense" note={note}>
-          <MirrorHead left="MM7" right="Opponents" />
-          <TeamMirror keys={['tackles', 'tackleAcc', 'clean', 'interceptions', 'dispossessed', 'aerialsDef', 'crossesBlocked']} us={us} them={them} games={n} mode="game" />
-        </Block>
-        <Block title="Passing" note={note}>
-          <MirrorHead left="MM7" right="Opponents" />
-          <TeamMirror keys={['passes', 'passAcc', 'fwd', 'fwdAcc', 'longAcc', 'crosses', 'firstTime']} us={us} them={them} games={n} mode="game" />
-        </Block>
-
-        <Block title="Club record" note="all time, from EA">
-          <KV label="Played">{club.allTime.played}</KV>
-          <KV label="Won · drawn · lost">{club.allTime.wins} · {club.allTime.ties} · {club.allTime.losses}</KV>
-          <KV label="Goals for · against">{club.allTime.goals} · {club.allTime.goalsAgainst}</KV>
-          <KV label="Promotions · relegations">{club.allTime.promotions} · {club.allTime.relegations}</KV>
-          <KV label="Playoff games">{club.allTime.playoffGames}</KV>
-          <KV label="Win streak · unbeaten">{club.allTime.winStreak} · {club.allTime.unbeatenStreak}</KV>
-          <KV label="Best division by season">{club.playoffs.length ? [...club.playoffs].sort((a, b) => a.season - b.season).map(p => `S${p.season}: ${p.bestDivision}`).join(' · ') : '–'}</KV>
-        </Block>
-        <Block title="Ball won and lost" note={rangeLabel.toLowerCase()}>
-          <PitchThirds rows={us} />
-          <KV label="Opponents: won · lost in their final third">{them.reduce((t, r) => t + (r.e[110] ?? 0), 0)} · {them.reduce((t, r) => t + (r.e[107] ?? 0), 0)}</KV>
-        </Block>
-        <Block title="Discipline and set pieces" note={note}>
-          <MirrorHead left="MM7" right="Opponents" />
-          <TeamMirror keys={['fouls', 'yellow', 'dangerous', 'pens', 'cornersConceded', 'corners', 'offsidePasses']} us={us} them={them} games={n} mode="game" />
-        </Block>
-        <Block title="Decisions and positioning" note={note}>
-          <MirrorHead left="MM7" right="Opponents" />
-          <TeamMirror keys={['best', 'good', 'elsewhere', 'inPos', 'outPos', 'out4', 'out5']} us={us} them={them} games={n} mode="game" />
+        <Block title="Results" note="whole team, from the scoreboard">
+          <div className="vlist">
+            <div className="vrow head"><span /><b>MM7</b><em>Avg</em><em>Pct</em></div>
+            {TEAM.map(t => {
+              const j = judgeTeam(reference, ms, t);
+              return (
+                <div className="vrow" key={t.key} title={j ? `${t.label}: ${j.pct}th percentile among sampled clubs` : undefined}>
+                  <span>{t.label}</span>
+                  <b className={j ? `t${j.tier}` : undefined}>{n ? t.text(t.get(ms)) : '–'}</b>
+                  <em>{j ? t.text(j.avg) : '–'}</em>
+                  {j ? <Pct v={j} /> : <em />}
+                </div>
+              );
+            })}
+            <div className="vrow">
+              <span>Human players a match</span>
+              <b>{humans.toFixed(1)}</b>
+              <em>{reference?.clubs.q.humans ? reference.clubs.q.humans.m.toFixed(1) : '–'}</em>
+              <em />
+            </div>
+          </div>
+          <p className="dim spot-empty">Everything else here counts human players only, per player per 90 minutes, so a club of four and a club of nine compare fairly.</p>
         </Block>
       </div>
 
       <div className="bar wrap">
-        <h2>Members</h2><span className="dim">lifetime with the club, from EA</span>
+        <h2>Every stat against other clubs</h2>
+        <TierLegend label="of clubs" />
         <div className="spacer" />
-        <Seg label="Scale" small value={scale} options={SCALES} onChange={v => { setScale(v); try { localStorage.setItem('mm7.members', v); } catch { /* private window */ } }} />
+        <span className="dim">MM7 · average club · our percentile. Counts per player per 90.</span>
+      </div>
+      <div className="grid four tops">
+        {[[0, 1], [2, 3], [4, 5], [6]].map((ix, i) => (
+          <div key={i} className="stack">
+            {ix.map(j => {
+              const [title, keys] = BLOCKS[j];
+              return (
+                <Block key={title} title={title}>
+                  {keys.map(k => {
+                    const s = S[k], v = judgeClub(reference, us, s);
+                    return (
+                      <div className="srow three" key={k} title={toneTitle(v, s.label, 'p90', of)}>
+                        <span>{s.label}<Approx s={s} /></span>
+                        <b className={toneClass(v).trim() || undefined}>{v ? format(s, v.v, 'p90', true) : '–'}</b>
+                        <em>{v ? format(s, v.avg, 'p90', true) : ''}</em>
+                        {v ? <Pct v={v} /> : <em />}
+                      </div>
+                    );
+                  })}
+                </Block>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+
+      <div className="bar wrap">
+        <h2>Members</h2><span className="dim">lifetime with the club, from EA. "≈" columns are worked out from EA's success rates.</span>
       </div>
       <div className="scroll">
-        <table className="rows">
+        <table className="rows wide squad members">
           <thead>
+            <tr className="groups">
+              <th colSpan={2} />
+              {COL_GROUPS.map(g => <th key={g} className="gs" colSpan={COLS.filter(c => c.group === g).length}><span>{g}</span></th>)}
+            </tr>
             <tr>
               <SortTh id="name" sort={sort} change={change} text title="Sort by name">Player</SortTh>
               <SortTh id="pos" sort={sort} change={change} text left title="Sort by position">Pos</SortTh>
-              <SortTh id="rating" sort={sort} change={change} title="Sort by rating">Rating</SortTh>
-              {COLUMNS.map(c => <SortTh key={c.label} id={c.label} sort={sort} change={change} title={`Sort by ${c.label.toLowerCase()}${c.kind === 'count' && scale === 'game' ? ' per game' : ''}`}>{c.label}</SortTh>)}
+              {COLS.map((c, i) => <SortTh key={c.id} id={c.id} sort={sort} change={change} start={i === 0 || COLS[i - 1].group !== c.group} title={c.approx ? `Worked out: ${c.approx}` : `Sort by ${c.label.toLowerCase()}`}>{c.approx ? '≈ ' : ''}{c.label}</SortTh>)}
             </tr>
           </thead>
           <tbody>
@@ -129,18 +176,42 @@ export function Overview({ db, ms, rangeLabel }: { db: DB; ms: Match[]; rangeLab
               <tr key={m.name} className="link" onClick={() => go(playerPath(m.name))}>
                 <td className="who"><a href={href(playerPath(m.name))} onClick={e => e.stopPropagation()}><b>{m.name}</b></a><span className="dim">{m.pro} · {m.ovr}</span></td>
                 <td className="l"><span className="pos">{POS[m.pos] ?? ''}</span></td>
-                <td><Rating v={m.rating} /></td>
-                {COLUMNS.map((c, i) => {
-                  const v = shown(c, m);
-                  return <td key={c.label} className={`n${best[i] !== null && best[i]! > 0 && v === best[i] ? ' lead' : ''}`} title={c.kind === 'count' ? `${c.get(m)} in ${m.gp} games` : undefined}>{text(c, v)}</td>;
+                {COLS.map((c, i) => {
+                  const v = c.get(m);
+                  const start = i === 0 || COLS[i - 1].group !== c.group;
+                  if (c.id === 'rating') return <td key={c.id} className={start ? 'gs' : undefined}><Rating v={v} /></td>;
+                  return <td key={c.id} className={`n${start ? ' gs' : ''}${v !== null && best[i] !== null && v === best[i] && v > 0 ? ' lead' : ''}`} title={c.approx && v !== null ? `≈ ${c.approx}` : undefined}>{v === null ? '–' : c.text(v)}</td>;
                 })}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+
+      <div className="grid three tops spaced">
+        <Block title="Season" note="league, from EA">
+          <KV label="Played">{club.season.played}</KV>
+          <KV label="Won · drawn · lost">{club.season.wins} · {club.season.ties} · {club.season.losses}</KV>
+          <KV label="Points">{club.season.points}</KV>
+          <KV label="Goals for · against">{club.season.goals} · {club.season.goalsAgainst}</KV>
+          <KV label="Clean sheets">{club.season.cleanSheets}</KV>
+          <KV label="Promotions · relegations">{club.season.promotions} · {club.season.relegations}</KV>
+        </Block>
+        <Block title="Club record" note="all time, from EA">
+          <KV label="Played">{club.allTime.played}</KV>
+          <KV label="Won · drawn · lost">{club.allTime.wins} · {club.allTime.ties} · {club.allTime.losses}</KV>
+          <KV label="Goals for · against">{club.allTime.goals} · {club.allTime.goalsAgainst}</KV>
+          <KV label="Promotions · relegations">{club.allTime.promotions} · {club.allTime.relegations}</KV>
+          <KV label="Win streak · unbeaten">{club.allTime.winStreak} · {club.allTime.unbeatenStreak}</KV>
+          <KV label="Best division by season">{club.playoffs.length ? [...club.playoffs].sort((a, b) => a.season - b.season).map(p => `S${p.season}: ${p.bestDivision}`).join(' · ') : '–'}</KV>
+        </Block>
+        <Block title="Ball won and lost" note={`${lastLabel(last)}, totals`}>
+          <PitchThirds rows={us} />
+        </Block>
+      </div>
       <p className="note">
-        Attack, defense, passing, discipline and decisions are built from the {n} saved {n === 1 ? 'match' : 'matches'} in range and count human players only (no AI teammates). Stats beyond goals, assists, passes, tackles and rating come from community-decoded event codes; a "~" marks ones whose counts can be low.
+        {reference ? <>The sample: {reference.clubsVisited.toLocaleString()} clubs reached by a random walk on {reference.collected} (from the all-time top 100, clubs we have played and clubs found by name search, then each club's opponents in turn), {reference.matches.toLocaleString()} matches. Clubs with at least {reference.minMatches} of those matches count; each is measured over its last league and playoff matches. </> : null}
+        Stats come from human players only; beyond goals, assists, passes, tackles and rating they come from community-decoded event codes, and a "~" marks ones whose counts can be low.
       </p>
     </>
   );

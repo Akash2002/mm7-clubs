@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshButton, useRefresh } from './refresh';
-import { RANGES, day, inRange, load, loadReference, newBuild, result, stamp, type DB, type Mode, type Range, type Reference } from './data';
-import { Crest, Seg, go, href, matchPath, playerPath } from './ui';
+import { RefreshButton, useRefresh, withLive } from './refresh';
+import { day, load, loadReference, newBuild, result, stamp, type DB, type Last, type Match, type Mode, type Reference } from './data';
+import { Crest, go, href, matchPath, playerPath } from './ui';
 import { Overview } from './pages/Overview';
 import { Players } from './pages/Players';
 import { Player } from './pages/Player';
@@ -30,17 +30,45 @@ function useStored<T extends string>(key: string, initial: T, allowed: readonly 
   return [v, (next: T) => { set(next); try { localStorage.setItem(key, next); } catch { /* private window */ } }] as const;
 }
 
+function useStoredNumber(key: string, initial: number) {
+  const [v, set] = useState<number>(() => {
+    try { const s = Number(localStorage.getItem(key)); return Number.isInteger(s) && s >= 0 ? s : initial; } catch { return initial; }
+  });
+  return [v, (next: number) => { set(next); try { localStorage.setItem(key, String(next)); } catch { /* private window */ } }] as const;
+}
+
+/** "Last [ 20 ] matches": empty means every saved match. Applies per player on the Players tab and player pages. */
+function LastInput({ value, onChange }: { value: Last; onChange: (v: Last) => void }) {
+  const [text, setText] = useState(value ? String(value) : '');
+  useEffect(() => { setText(value ? String(value) : ''); }, [value]);
+  const commit = (t: string) => { const n = Math.floor(Number(t)); onChange(t.trim() && n > 0 ? Math.min(n, 9999) : 0); };
+  return (
+    <label className="last" title="How many recent matches to use. On the Players tab and player pages it is each player's own last matches. Leave empty for every saved match.">
+      <span>Last</span>
+      <input
+        type="number" inputMode="numeric" min={1} placeholder="all" value={text} aria-label="Number of recent matches, empty for all"
+        onChange={e => { setText(e.target.value); if (e.target.value === '' || Number(e.target.value) > 0) commit(e.target.value); }}
+        onKeyDown={e => { if (e.key === 'Escape') { setText(''); commit(''); (e.target as HTMLInputElement).blur(); } }}
+      />
+      <span>matches</span>
+      {value > 0 && <button type="button" className="clear" onClick={() => commit('')} title="Use every saved match">All</button>}
+    </label>
+  );
+}
+
 type Hit = { group: string; label: string; hint: string; path: string };
 
 export function App() {
-  const [db, setDb] = useState<DB | null>(null);
+  const [saved, setDb] = useState<DB | null>(null);
+  const [live, setLive] = useState<Match[]>([]);
+  const db = useMemo(() => (saved ? withLive(saved, live) : null), [saved, live]);
   const [error, setError] = useState('');
   const [ref, setRef] = useState<Reference | null>(null);
-  const [range, setRange] = useStored<Range>('mm7.range', 'l10', RANGES.map(r => r[0]));
+  const [last, setLast] = useStoredNumber('mm7.last', 0);
   const [mode, setMode] = useStored<Mode>('mm7.mode', 'game', ['game', 'p90', 'total']);
   const [finding, setFinding] = useState(false);
   const { path, query } = useHash();
-  const refresh = useRefresh(db, setDb);
+  const refresh = useRefresh(saved, setDb, live, setLive);
   const refreshNow = useRef(refresh.run);
   refreshNow.current = refresh.run;
 
@@ -68,13 +96,11 @@ export function App() {
   }, []);
   useEffect(() => { if (!path.startsWith('/match')) scrollTo(0, 0); }, [path]);
 
-  const ms = useMemo(() => (db ? inRange(db.matches, range) : []), [db, range]);
   if (error) return <p className="empty">{error}. Try reloading in a minute.</p>;
   if (!db) return <p className="empty">Loading…</p>;
 
   const seg = path.split('/').filter(Boolean);
   const active = seg[0] === 'players' || seg[0] === 'player' ? '/players' : seg[0] === 'matches' || seg[0] === 'match' ? '/matches' : '/';
-  const rangeLabel = RANGES.find(r => r[0] === range)![1];
   const oldest = db.matches[db.matches.length - 1];
 
   return (
@@ -85,16 +111,16 @@ export function App() {
           {TABS.map(([p, label], i) => <a key={p} href={href(p)} className={p === active ? 'on' : ''} aria-current={p === active ? 'page' : undefined}>{label}<kbd>{i + 1}</kbd></a>)}
         </nav>
         <div className="spacer" />
-        {active !== '/matches' && <Seg label="Matches included" value={range} options={RANGES} onChange={setRange} />}
+        {active !== '/matches' && <LastInput value={last} onChange={setLast} />}
         <RefreshButton {...refresh} latest={db.updated ? stamp(db.updated) : 'not known'} />
         <button className="find" onClick={() => setFinding(true)}><span>Find a player or match</span><kbd>⌘K</kbd></button>
       </header>
 
       <main>
-        {seg[0] === 'players' ? <Players db={db} ms={ms} mode={mode} setMode={setMode} rangeLabel={rangeLabel} />
-          : seg[0] === 'player' ? <Player key={seg[1]} db={db} reference={ref} ms={ms} name={decodeURIComponent(seg[1] ?? '')} mode={mode} setMode={setMode} rangeLabel={rangeLabel} />
+        {seg[0] === 'players' ? <Players db={db} reference={ref} last={last} mode={mode} setMode={setMode} />
+          : seg[0] === 'player' ? <Player key={seg[1]} db={db} reference={ref} last={last} name={decodeURIComponent(seg[1] ?? '')} mode={mode} setMode={setMode} />
           : seg[0] === 'matches' || seg[0] === 'match' ? <Matches db={db} selected={seg[0] === 'match' ? seg[1] : undefined} player={query.get('p') ?? undefined} open={seg[0] === 'match'} />
-          : <Overview db={db} ms={ms} rangeLabel={rangeLabel} />}
+          : <Overview db={db} reference={ref} last={last} />}
       </main>
 
       <footer className="foot">

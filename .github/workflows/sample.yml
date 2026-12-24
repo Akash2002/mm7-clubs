@@ -1,0 +1,46 @@
+name: Sample other clubs
+
+# Rebuilds public/data/reference.json from a fresh random sample of other clubs (collector/sample.ts),
+# so player and club comparisons follow the game as it changes. Then asks the update workflow to
+# publish, since a push made with the workflow's own token does not start other workflows.
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      clubs:
+        description: How many clubs to sample
+        default: '600'
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: sample
+  cancel-in-progress: false
+
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Sample clubs from EA
+        run: node collector/sample.ts --clubs "${{ inputs.clubs || '600' }}"
+
+      - name: Save and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data/reference.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Refresh the sample of other clubs"
+          for i in 1 2 3; do git pull --rebase -q && git push && break; sleep 5; done
+          gh workflow run update.yml -R "$GITHUB_REPOSITORY" -f deploy=true

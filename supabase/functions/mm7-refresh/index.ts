@@ -1,72 +1,63 @@
-// The relay behind the site's Refresh button, deployed as a Supabase Edge Function.
-// The site cannot start a GitHub run by itself (that needs a token, and a public page cannot keep one),
-// so it asks this function, which holds the token.
+// The relay behind the site's Refresh button, deployed as a Supabase Edge Function (project mm7-clubs).
+// EA refuses requests made from web pages, so the site asks this function, which asks EA for the club's
+// latest matches and hands them back. The site adds any it hasn't saved; the regular collection run
+// (every 20 minutes) saves them to the repository.
 //
-//   POST /          start a collection, or join the one already running
-//   GET  /?run=ID   how far that run is
+//   POST /         the club's last league, playoff and friendly matches, raw from EA
+//   GET  /?ping    keeps the project awake (free projects pause after a week without requests)
 //
-// Secret: MM7_GITHUB_TOKEN, a fine-grained token for Akash2002/mm7-clubs with Actions: read and write.
+// Optional secret MM7_GITHUB_TOKEN (fine-grained, Akash2002/mm7-clubs, Actions: read and write): when
+// set, a refresh also starts a collection run so the new matches are saved and published sooner.
+//
+// Deploy: supabase functions deploy mm7-refresh --project-ref pfgthbbfbtbcmgtfctel --no-verify-jwt
+const CLUB_ID = '744194';
+const PLATFORM = 'common-gen5';
+const TYPES = ['leagueMatch', 'playoffMatch', 'friendlyMatch'];
 const REPO = 'Akash2002/mm7-clubs';
-const WORKFLOW = 'update.yml';
-const ALLOWED = ['https://akash2002.github.io', 'http://localhost:5173', 'http://localhost:4179'];
-const COOLDOWN = 45_000;      // a run that began this recently is joined rather than repeated
+const ALLOWED = ['https://akash2002.github.io', 'http://localhost:5173', 'http://localhost:4173', 'http://localhost:4179'];
+const HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  Accept: 'application/json, text/plain, */*', 'Accept-Language': 'en-US,en;q=0.9',
+  Referer: 'https://www.ea.com/', Origin: 'https://www.ea.com',
+  'Sec-Fetch-Dest': 'empty', 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Site': 'same-site',
+};
 
-type Run = { id: number; status: string; conclusion: string | null; created_at: string; event: string };
-type Step = { name: string; status: string };
-type Job = { name: string; status: string; conclusion: string | null; steps?: Step[] };
-
-const gh = (path: string, init: RequestInit = {}) => fetch(`https://api.github.com/repos/${REPO}${path}`, {
-  ...init,
-  headers: { Authorization: `Bearer ${Deno.env.get('MM7_GITHUB_TOKEN')}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'mm7-refresh' },
-});
-const runs = async (): Promise<Run[]> => (await (await gh(`/actions/workflows/${WORKFLOW}/runs?per_page=5`)).json()).workflow_runs ?? [];
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
-
-async function status(id: number) {
-  const run: Run = await (await gh(`/actions/runs/${id}`)).json();
-  const jobs: Job[] = (await (await gh(`/actions/runs/${id}/jobs`)).json()).jobs ?? [];
-  const build = jobs.find(j => j.name === 'build'), deploy = jobs.find(j => j.name === 'deploy');
-  if (run.status === 'completed') return { run: id, stage: 'done', ok: run.conclusion === 'success', changed: deploy?.conclusion === 'success' };
-  const doing = build?.steps?.find(s => s.status === 'in_progress')?.name ?? '';
-  const stage = !build || build.status === 'queued' ? 'queued'
-    : build.status === 'completed' || /^Build|upload|Decide/i.test(doing) ? 'publishing'
-      : /Save/.test(doing) ? 'saving'
-        : /Collect/.test(doing) ? 'collecting' : 'queued';
-  return { run: id, stage };
+async function matches(type: string): Promise<Record<string, unknown>[]> {
+  const url = `https://proclubs.ea.com/api/fc/clubs/matches?${new URLSearchParams({ platform: PLATFORM, clubIds: CLUB_ID, matchType: type, maxResultCount: '10' })}`;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(15000) });
+      if (res.ok) return ((await res.json()) as Record<string, unknown>[]).map(m => ({ _type: type, ...m }));
+    } catch { /* retry */ }
+  }
+  throw new Error(`EA did not answer for ${type}`);
 }
 
-async function start() {
-  const recent = await runs();
-  const live = recent.find(r => r.status !== 'completed') ?? recent.find(r => Date.now() - Date.parse(r.created_at) < COOLDOWN);
-  if (live) return status(live.id);
-  const since = new Date(Date.now() - 5000).toISOString();
-  const res = await gh(`/actions/workflows/${WORKFLOW}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main' }) });
-  if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
-  for (let i = 0; i < 6; i++) {             // the new run takes a moment to be listed
-    await sleep(1200);
-    const mine = (await runs()).find(r => r.created_at >= since);
-    if (mine) return status(mine.id);
-  }
-  return { run: null, since, stage: 'queued' };
+async function startRun() {
+  const token = Deno.env.get('MM7_GITHUB_TOKEN');
+  if (!token) return false;
+  const res = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/update.yml/dispatches`, {
+    method: 'POST', body: JSON.stringify({ ref: 'main' }),
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'mm7-refresh' },
+  });
+  return res.ok;
 }
 
 Deno.serve(async req => {
   const origin = req.headers.get('origin') ?? '';
-  const cors = { 'Access-Control-Allow-Origin': ALLOWED.includes(origin) ? origin : ALLOWED[0], 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'content-type, authorization, apikey', Vary: 'Origin' };
+  const cors = { 'Access-Control-Allow-Origin': ALLOWED.includes(origin) ? origin : ALLOWED[0], 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'content-type, authorization, apikey, x-client-info', Vary: 'Origin' };
   const json = (body: unknown, code = 200) => new Response(JSON.stringify(body), { status: code, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-  try {
-    if (req.method === 'POST') return json(await start());
-    const q = new URL(req.url).searchParams;
-    const id = Number(q.get('run'));
-    if (id) return json(await status(id));
-    const since = q.get('since');
-    if (since) {
-      const mine = (await runs()).find(r => r.created_at >= since);
-      return json(mine ? await status(mine.id) : { run: null, since, stage: 'queued' });
-    }
-    return json({ error: 'POST to start, or GET ?run=ID' }, 400);
-  } catch (e) {
-    return json({ error: String((e as Error).message ?? e) }, 502);
+  if (req.method === 'GET') {
+    // A request to the project's own API counts as activity, so the free project is not paused.
+    const url = Deno.env.get('SUPABASE_URL'), key = Deno.env.get('SUPABASE_ANON_KEY');
+    if (url && key) await fetch(`${url}/rest/v1/`, { headers: { apikey: key } }).catch(() => undefined);
+    return json({ ok: true });
   }
+  if (req.method !== 'POST') return json({ error: 'POST for matches, GET to ping' }, 405);
+  const results = await Promise.allSettled(TYPES.map(matches));
+  const got = results.flatMap(r => (r.status === 'fulfilled' ? r.value : []));
+  if (!got.length && results.every(r => r.status === 'rejected')) return json({ error: 'EA did not answer' }, 502);
+  const started = await startRun().catch(() => false);
+  return json({ fetched: Math.floor(Date.now() / 1000), started, matches: got });
 });

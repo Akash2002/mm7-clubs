@@ -29,8 +29,9 @@ export type DB = {
   matches: Match[];      // newest first
 };
 
-export type Range = 'session' | 'l5' | 'l10' | 'all';
-export const RANGES: [Range, string][] = [['session', 'Last session'], ['l5', 'Last 5'], ['l10', 'Last 10'], ['all', 'All saved']];
+/** How many recent matches to use: for the club, its last N; for each player, their own last N. 0 = every saved match. */
+export type Last = number;
+export const lastLabel = (last: Last) => (last ? `last ${last}` : 'all saved');
 export type Mode = 'game' | 'p90' | 'total';
 export const MODES: [Mode, string][] = [['game', 'Per game'], ['p90', 'Per 90'], ['total', 'Total']];
 
@@ -53,23 +54,20 @@ export function sessions(matches: Match[]): Match[][] {
   return out;
 }
 
-export function inRange(matches: Match[], range: Range): Match[] {
-  if (range === 'session') return sessions(matches)[0] ?? [];
-  if (range === 'l5') return matches.slice(0, 5);
-  if (range === 'l10') return matches.slice(0, 10);
-  return matches;
-}
+/** The club's last N matches (newest first). */
+export const lastMatches = (matches: Match[], last: Last) => (last ? matches.slice(0, last) : matches);
 
 export type PlayerRow = Row & { match: Match };
-export type Player = { name: string; rows: PlayerRow[]; pos: string; member?: Member };
+/** `rows`: the player's own last N appearances, newest first. `played`: every saved appearance. */
+export type Player = { name: string; rows: PlayerRow[]; played: number; pos: string; member?: Member };
 
-/** Everyone who appeared for the club in these matches, best average rating first. */
-export function squad(matches: Match[], members: Member[]): Player[] {
+/** Everyone who has played for the club, each over their own last N matches, best average rating first. */
+export function squad(matches: Match[], members: Member[], last: Last): Player[] {
   const by = new Map<string, PlayerRow[]>();
-  for (const m of matches) for (const r of m.us) by.set(r.n, [...(by.get(r.n) ?? []), { ...r, match: m }]);
+  for (const m of matches) for (const r of m.us) { const list = by.get(r.n) ?? []; list.push({ ...r, match: m }); by.set(r.n, list); }
   const avg = (rows: Row[]) => rows.reduce((s, r) => s + r.r, 0) / rows.length;
   return [...by.entries()]
-    .map(([name, rows]) => ({ name, rows, pos: commonest(rows.map(r => r.pos)), member: members.find(m => m.name === name) }))
+    .map(([name, all]) => { const rows = last ? all.slice(0, last) : all; return { name, rows, played: all.length, pos: commonest(rows.map(r => r.pos)), member: members.find(m => m.name === name) }; })
     .sort((a, b) => avg(b.rows) - avg(a.rows));
 }
 
@@ -82,15 +80,21 @@ function commonest(list: string[]): string {
 export const crestUrl = (id: string) =>
   `https://eafc24.content.easports.com/fifa/fltOnlineAssets/24B23FDE-7835-41C2-87A2-F453DFDB2E82/2024/fcweb/crests/256x256/l${id}.png`;
 
-/** Spread of every stat across players in the community's FC 27 dataset, by position. */
+/**
+ * Spread (51 quantiles) and mean of every stat across a random sample of other clubs' players, by
+ * position, and across the sampled clubs (counts per player per 90). Built by collector/sample.ts.
+ */
+export type Spread = { game: number[]; mg: number; p90?: number[]; mp?: number };
 export type Reference = {
-  source: string; collected: string; minMatches: number;
+  source: string; collected: string; minMatches: number; clubsVisited: number; matches: number;
   players: Record<string, number>;
-  q: Record<string, Record<string, { game: number[]; p90?: number[] }>>;
+  q: Record<string, Record<string, Spread>>;
+  clubs: { n: number; q: Record<string, { v: number[]; m: number }> };
 };
 
 export async function loadReference(): Promise<Reference | null> {
-  try { const res = await fetch('data/reference.json'); return res.ok ? await res.json() : null; } catch { return null; }
+  // `no-cache` revalidates, so a new weekly sample shows up; an older file without club figures is ignored.
+  try { const res = await fetch('data/reference.json', { cache: 'no-cache' }); const ref = res.ok ? await res.json() : null; return ref?.clubs?.q ? ref : null; } catch { return null; }
 }
 
 /** `fresh` skips every cache; otherwise the address changes once a minute. */

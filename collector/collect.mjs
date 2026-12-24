@@ -9,6 +9,7 @@ import { readFile, writeFile, mkdir, readdir, appendFile } from 'node:fs/promise
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { toMatch } from '../src/ea.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CLUB_ID = process.env.CLUB_ID || '744194';
@@ -117,47 +118,12 @@ async function collect() {
 
 const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 
-function events(p) {
-  const e = {};
-  for (let i = 0; i < 4; i++) {
-    for (const part of String(p[`match_event_aggregate_${i}`] || '').split(',')) {
-      const [id, count] = part.split(':');
-      if (count !== undefined && id !== '') e[id] = (e[id] || 0) + num(count);
-    }
-  }
-  return e;
-}
-
-function row(p) {
-  const r = {
-    n: p.playername, pos: p.pos, r: num(p.rating), mom: num(p.mom), secs: num(p.secondsPlayed),
-    g: num(p.goals), a: num(p.assists), sh: num(p.shots), pm: num(p.passesmade), pa: num(p.passattempts),
-    tm: num(p.tacklesmade), ta: num(p.tackleattempts), gc: num(p.goalsconceded), red: num(p.redcards),
-    cs: Math.max(num(p.cleansheetsany), num(p.cleansheetsdef), num(p.cleansheetsgk)),
-    arch: num(p.archetypeid), e: events(p),
-  };
-  const gk = { sv: num(p.saves), svDive: num(p.ballDiveSaves), svParry: num(p.parrySaves), svPunch: num(p.punchSaves), svReflex: num(p.reflexSaves), svCross: num(p.crossSaves), svDir: num(p.goodDirectionSaves) };
-  if (Object.values(gk).some(Boolean)) r.gk = gk;
-  return r;
-}
-
 async function compile() {
   const files = existsSync(MATCH_DIR) ? (await readdir(MATCH_DIR)).filter(f => f.endsWith('.json')) : [];
   const matches = [];
   for (const f of files) {
-    const m = JSON.parse(await readFile(path.join(MATCH_DIR, f), 'utf8'));
-    const us = m.clubs?.[CLUB_ID];
-    const oppId = Object.keys(m.clubs || {}).find(k => k !== CLUB_ID);
-    if (!us || !oppId) continue;
-    const them = m.clubs[oppId];
-    matches.push({
-      id: String(m.matchId), ts: num(m.timestamp), type: m._type || 'leagueMatch',
-      gf: num(us.goals), ga: num(them.goals),
-      dnf: us.winnerByDnf === '1' || them.winnerByDnf === '1',
-      opp: { id: oppId, name: them.details?.name || `Club ${oppId}`, crest: them.TEAM || them.details?.customKit?.crestAssetId || '' },
-      us: Object.values(m.players?.[CLUB_ID] || {}).map(row),
-      them: Object.values(m.players?.[oppId] || {}).map(row),
-    });
+    const match = toMatch(JSON.parse(await readFile(path.join(MATCH_DIR, f), 'utf8')), CLUB_ID);
+    if (match) matches.push(match);
   }
   matches.sort((a, b) => b.ts - a.ts);
 

@@ -1,6 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { crestUrl, result, type Match, type Mode, type Row } from './data';
 import { S, format, value, type Stat } from './stats';
+import type { Verdict } from './compare';
 
 export const href = (path: string) => `#${path}`;
 export const go = (path: string) => { location.hash = path; };
@@ -264,16 +265,29 @@ export function Crest({ id, name, size = 40, own }: { id?: string; name: string;
   return <img className="crest" src={crestUrl(id)} alt="" style={style} loading="lazy" onError={() => setFailed(true)} />;
 }
 
-/** Green deepens where more is better, red where more is worse; nothing where it is neither. */
-export function heat(v: number | null, all: (number | null)[], hi: boolean | undefined): CSSProperties {
-  const nums = all.filter((x): x is number => x !== null);
-  if (v === null || hi === undefined || nums.length < 2) return {};
-  const mn = Math.min(...nums), mx = Math.max(...nums);
-  if (mx === mn) return {};
-  const t = (v - mn) / (mx - mn);
-  if (t < 0.12) return { color: 'var(--concrete)' };
-  return { background: hi ? `rgb(31 181 107 / ${(t * 0.62).toFixed(2)})` : `rgb(217 59 65 / ${(t * 0.6).toFixed(2)})` };
+/** Number colour for a verdict: green near the top of the sample, orange and red near the bottom, none in the middle. */
+export const toneClass = (v: Verdict | null) => (v?.tier ? ` t${v.tier}` : '');
+const th = (n: number) => { const s = ['th', 'st', 'nd', 'rd'], x = n % 100; return n + (s[(x - 20) % 10] || s[x] || s[0]); };
+export const ordinalPct = th;
+/** Tooltip: "Passes · 7.4 a game: 62nd percentile (sample average 6.1)". */
+export const toneTitle = (v: Verdict | null, base: string, mode: Mode = 'game', of = 'sampled players') =>
+  v ? `${base}: ${th(v.pct)} percentile among ${of} (their average ${format(v.s, v.avg, mode === 'total' ? 'game' : mode)})` : base;
+
+/** Key for the number colours. Direction is already folded in: red is always bad. */
+export function TierLegend({ label = 'vs the sample' }: { label?: string }) {
+  return (
+    <div className="legend tiers" aria-label={`Number colour ${label}: green best, red worst`}>
+      <span>top</span>
+      {[5, 4, 3, 2, 1].map(t => <i key={t} className={`sw t${t}`} />)}
+      <span>bottom {label}</span>
+    </div>
+  );
 }
+
+/** A percentile in a coloured box, as on the player page. */
+export const Pct = ({ v }: { v: Verdict | { pct: number; tier: number | null } }) => (
+  <em className={`pct ${v.tier ? `p${v.tier}` : 'plain'}`}>{v.pct}</em>
+);
 
 /* Sortable table headers: the sorted column shows an arrow, a second click flips it. */
 export type Sort = { key: string; asc: boolean };
