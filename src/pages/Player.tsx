@@ -3,6 +3,7 @@ import { MODES, POS, day, lastLabel, squad, type DB, type Last, type Mode, type 
 import { GROUPS, S, byGroup, format, groupEmpty, value, type Stat } from '../stats';
 import { judgePlayer, mixOf, playerSpots } from '../compare';
 import { VerdictRows } from '../spots';
+import { ColSearch, searchStats, useColSearch } from '../colsearch';
 import { Approx, Block, KV, PassDirections, Pct, PitchThirds, Rating, RatingDots, ResultPill, Seg, ShotZones, SortTh, TierLegend, go, href, matchPath, sortBy, toneClass, toneTitle, useSort } from '../ui';
 
 /** Shown as a graphic instead of as rows, so nothing appears twice. */
@@ -26,6 +27,7 @@ const COLUMNS = [['Output', 'Shooting'], ['Passing'], ['Defending', 'Carrying', 
 
 export function Player({ db, reference, last, name, mode, setMode }: { db: DB; reference: Reference | null; last: Last; name: string; mode: Mode; setMode: (m: Mode) => void }) {
   const [set, setSet] = useState('Attack');
+  const [query, setQuery] = useColSearch();
   const [stored, change] = useSort('match');
   const me = squad(db.matches, db.members, last).find(p => p.name === name);
   const member = db.members.find(m => m.name === name);
@@ -46,7 +48,9 @@ export function Player({ db, reference, last, name, mode, setMode }: { db: DB; r
       </div>
     );
   };
-  const logKeys = LOG[set];
+  // A search looks through every stat, not just the chosen set.
+  const hits = searchStats(query, rows, SHORT);
+  const logKeys = hits ? hits.map(s => s.key) : LOG[set];
   const sort = ['match', 'result', 'pos', 'rating', 'minutes', ...logKeys].includes(stored.key) ? stored : { key: 'match', asc: false };
   const log = sortBy(rows, sort, r => (sort.key === 'match' ? r.match.ts : sort.key === 'result' ? r.match.gf - r.match.ga : sort.key === 'pos' ? POS[r.pos] : value(S[sort.key], [r], 'total')));
 
@@ -118,7 +122,7 @@ export function Player({ db, reference, last, name, mode, setMode }: { db: DB; r
             ))}
           </div>
 
-          <div className="bar wrap"><h2>Matches</h2><Seg label="Columns" small value={set} options={Object.keys(LOG).map(k => [k, k] as [string, string])} onChange={setSet} /><div className="spacer" /><span className="dim">tinted against {name}'s own average rating</span></div>
+          <div className="bar wrap"><h2>Matches</h2><Seg label="Columns" small value={hits ? '' : set} options={Object.keys(LOG).map(k => [k, k] as [string, string])} onChange={v => { setQuery(''); setSet(v); }} /><ColSearch value={query} onChange={setQuery} found={logKeys.length} /><div className="spacer" /><span className="dim">tinted against {name}'s own average rating</span></div>
           <div className="scroll">
             <table className="rows log">
               <thead>
@@ -126,7 +130,7 @@ export function Player({ db, reference, last, name, mode, setMode }: { db: DB; r
                   <SortTh id="match" sort={sort} change={change} title="Sort by date">Match</SortTh>
                   <SortTh id="result" sort={sort} change={change} left title="Sort by goal difference">Result</SortTh>
                   <SortTh id="pos" sort={sort} change={change} text left title="Sort by position">Pos</SortTh>
-                  {['rating', 'minutes', ...logKeys].map(k => <SortTh key={k} id={k} sort={sort} change={change} title={`Sort by ${S[k].label.toLowerCase()}`}>{k === 'rating' ? 'Rating' : k === 'minutes' ? 'Min' : SHORT[k]}</SortTh>)}
+                  {['rating', 'minutes', ...logKeys].map(k => <SortTh key={k} id={k} sort={sort} change={change} title={`Sort by ${S[k].label.toLowerCase()}`}>{k === 'rating' ? 'Rating' : k === 'minutes' ? 'Min' : hits ? <>{S[k].label}<Approx s={S[k]} /></> : SHORT[k]}</SortTh>)}
                 </tr>
               </thead>
               <tbody>

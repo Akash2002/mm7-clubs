@@ -85,6 +85,7 @@ Written 9 Dec 2026, before the build. The three concepts (A club sheet, B matchd
 - **Members** is one table: EA's lifetime totals next to per-game figures, plus counts worked out from EA's success rates (EA's "shot success" is goals per shot, so shots ≈ goals ÷ shot success; the same for pass and tackle attempts), marked "≈".
 - **Refresh** works again. It never had a relay address in the published build, so it only reloaded data that was already published. The relay now lives in its own Supabase project (`pfgthbbfbtbcmgtfctel`) and asks EA for our latest matches directly, so no GitHub token is needed; the page adds new matches at once and the regular collection run saves them. The update workflow pings the relay so the free project is not paused.
 - The match page no longer colours numbers: one match against season-long averages would exaggerate.
+- **Column search** above every table (Players, Members, a player's match log, a match's player table): type part of a stat's name and only matching columns stay; commas add alternatives ("goals, pass accuracy"), a group name ("passing") brings the group. In the two tables that show a short set of columns it searches every stat. Esc clears.
 
 ## Data
 

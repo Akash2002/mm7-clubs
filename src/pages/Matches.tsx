@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { POS, TYPE, clock, day, result, sessions, type DB, type Row } from '../data';
 import { GROUPS, S, byGroup, format, groupEmpty, value } from '../stats';
 import { Approx, Block, Crest, MirrorRow, PassDirections, PitchThirds, Rating, Seg, ShotZones, SortTh, TeamMirror, go, href, matchPath, playerPath, sortBy, useSort } from '../ui';
+import { ColSearch, searchStats, useColSearch } from '../colsearch';
 
 /** Shown as a graphic instead of as rows, so nothing appears twice. */
 const DRAWN = new Set(['sotIn', 'sotOut', 'offIn', 'offOut', 'fwd', 'fwdAcc', 'side', 'back']);
@@ -27,6 +28,7 @@ export function Matches({ db, selected, player, open }: { db: DB; selected?: str
   const m = all.find(x => x.id === selected) ?? all[0];
   const [side, setSide] = useState<'us' | 'them'>('us');
   const [set, setSet] = useState('Attack');
+  const [query, setQuery] = useColSearch();
   const [stored, change] = useSort('rating');
 
   useEffect(() => { if (m && player) setSide(m.us.some(r => r.n === player) ? 'us' : 'them'); }, [m?.id, player]);
@@ -45,7 +47,10 @@ export function Matches({ db, selected, player, open }: { db: DB; selected?: str
 
   if (!m) return <p className="empty">No matches saved yet. They appear here after the club's next game.</p>;
   const rows = side === 'us' ? m.us : m.them;
-  const shown = ['name', 'pos', 'rating', 'minutes', ...SETS[set]];
+  // A search looks through every stat, not just the chosen set.
+  const hits = searchStats(query, rows, SHORT);
+  const keys = hits ? hits.map(s => s.key) : SETS[set];
+  const shown = ['name', 'pos', 'rating', 'minutes', ...keys];
   const sort = shown.includes(stored.key) ? stored : { key: 'rating', asc: false };
   const sorted = sortBy(rows, sort, r => (sort.key === 'name' ? r.n : sort.key === 'pos' ? POS[r.pos] : value(S[sort.key], [r], 'total')));
   const pick = rows.find(r => r.n === player) ?? star(rows);
@@ -109,12 +114,13 @@ export function Matches({ db, selected, player, open }: { db: DB; selected?: str
 
         <div className="bar wrap">
           <Seg label="Team" small value={side} options={[['us', db.club.name], ['them', m.opp.name]]} onChange={setSide} />
-          <Seg label="Columns" small value={set} options={Object.keys(SETS).map(k => [k, k] as [string, string])} onChange={setSet} />
+          <Seg label="Columns" small value={hits ? '' : set} options={Object.keys(SETS).map(k => [k, k] as [string, string])} onChange={v => { setQuery(''); setSet(v); }} />
+          <ColSearch value={query} onChange={setQuery} found={keys.length} />
           <div className="spacer" /><span className="dim">pick a player for their full match</span>
         </div>
         <div className="scroll">
           <table className="rows">
-            <thead><tr><SortTh id="name" sort={sort} change={change} text title="Sort by name">Player</SortTh><SortTh id="pos" sort={sort} change={change} text left title="Sort by position">Pos</SortTh>{th('rating', 'Rating')}{th('minutes', 'Min')}{SETS[set].map(k => th(k, SHORT[k]))}</tr></thead>
+            <thead><tr><SortTh id="name" sort={sort} change={change} text title="Sort by name">Player</SortTh><SortTh id="pos" sort={sort} change={change} text left title="Sort by position">Pos</SortTh>{th('rating', 'Rating')}{th('minutes', 'Min')}{keys.map(k => th(k, hits ? S[k].label : SHORT[k]))}</tr></thead>
             <tbody>
               {sorted.map(r => (
                 <tr key={r.n} className={`link${r === pick ? ' sel' : ''}`} onClick={() => go(matchPath(m.id, r.n))}>
@@ -122,7 +128,7 @@ export function Matches({ db, selected, player, open }: { db: DB; selected?: str
                   <td className="l"><span className="pos">{POS[r.pos]}</span></td>
                   <td><Rating v={r.r} /></td>
                   <td className="n">{Math.round(r.secs / 60)}</td>
-                  {SETS[set].map(k => <td key={k} className="n">{format(S[k], value(S[k], [r], 'total'), 'total')}</td>)}
+                  {keys.map(k => <td key={k} className="n">{format(S[k], value(S[k], [r], 'total'), 'total')}</td>)}
                 </tr>
               ))}
             </tbody>

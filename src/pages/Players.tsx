@@ -3,6 +3,7 @@ import { MODES, POS, day, lastLabel, lastMatches, squad, type DB, type Last, typ
 import { CHIPS, GROUPS, S, byGroup, format, groupEmpty, value } from '../stats';
 import { judgePlayer, mixText, playerSpots } from '../compare';
 import { VerdictRows } from '../spots';
+import { ColSearch, matchCols, useColSearch } from '../colsearch';
 import { Approx, Chips, Radar, Rating, RatingDots, SERIES, Seg, SortTh, TierLegend, go, href, playerPath, sortBy, toneClass, toneTitle, useSort, type Axis } from '../ui';
 
 const per = (key: string) => (rows: Row[]) => value(S[key], rows, 'game') ?? 0;
@@ -23,6 +24,8 @@ const POS_NAME: Record<string, string> = { goalkeeper: 'GK', defender: 'DEF', mi
 
 export function Players({ db, reference, last, mode, setMode }: { db: DB; reference: Reference | null; last: Last; mode: Mode; setMode: (m: Mode) => void }) {
   const [chips, setChips] = useState<string[]>([]);
+  const [query, setQuery] = useColSearch();
+  const searching = !!query.replace(/,/g, '').trim();
   // Four colour slots; a player keeps their slot (and colour) for as long as they stay ticked.
   const [slots, setSlots] = useState<(string | null)[]>([null, null, null, null]);
   const all = squad(db.matches, db.members, last);
@@ -31,10 +34,12 @@ export function Players({ db, reference, last, mode, setMode }: { db: DB; refere
   const cols = comparing ? all.filter(p => picked.includes(p.name)) : all;
   const ms = lastMatches(db.matches, last);
   const opp = ms.flatMap(m => m.them);
-  const groups = (chips.length ? GROUPS.filter(g => CHIPS.some(([chip, gs]) => chips.includes(chip) && gs.includes(g))) : [...GROUPS])
+  const groups = (chips.length && !searching ? GROUPS.filter(g => CHIPS.some(([chip, gs]) => chips.includes(chip) && gs.includes(g))) : [...GROUPS])
     .filter(g => g !== 'Goalkeeping' || !groupEmpty(g, all.flatMap(p => p.rows)));
   const [stored, change] = useSort('s:rating');
-  const table = groups.map(g => ({ name: g as string, stats: byGroup(g) }));
+  // A search looks through every group, whatever chips are on.
+  const wanted = matchCols(groups.flatMap(g => byGroup(g)), query);
+  const table = groups.map(g => ({ name: g as string, stats: wanted.filter(s => s.group === g) })).filter(g => g.stats.length);
   const stats = table.flatMap(g => g.stats);
   const sorting = stats.find(st => `s:${st.key}` === stored.key);
   const sort = sorting || ['name', 'pos', 'games', 'last'].includes(stored.key) ? stored : { key: 's:rating', asc: false };
@@ -64,7 +69,8 @@ export function Players({ db, reference, last, mode, setMode }: { db: DB; refere
 
       <div className="bar wrap">
         <h2>Every stat</h2>
-        <Chips options={CHIPS.map(c => c[0])} value={chips} onChange={setChips} />
+        <Chips options={CHIPS.map(c => c[0])} value={searching ? [] : chips} onChange={v => { setQuery(''); setChips(v); }} />
+        <ColSearch value={query} onChange={setQuery} found={wanted.length} />
         <div className="spacer" />
         <TierLegend />
       </div>

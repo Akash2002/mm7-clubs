@@ -2,6 +2,7 @@ import { POS, lastLabel, lastMatches, result, type DB, type Last, type Member, t
 import { S, format } from '../stats';
 import { TEAM, clubSpots, judgeClub, judgeTeam } from '../compare';
 import { VerdictRows } from '../spots';
+import { ColSearch, matchCols, useColSearch } from '../colsearch';
 import { Approx, Block, Crest, KV, Pct, PitchThirds, Rating, ResultPill, SortTh, TierLegend, go, href, matchPath, playerPath, sortBy, toneClass, toneTitle, useSort } from '../ui';
 
 /** The club against the sample, block by block. Counts are per player per 90 so clubs with more humans don't look busier. */
@@ -16,7 +17,7 @@ const BLOCKS: [string, string[]][] = [
 ];
 
 /* ── members: EA's lifetime figures, with the per-game rates and the counts EA's rates imply ── */
-type Col = { id: string; label: string; group: string; get: (m: Member) => number | null; text: (v: number) => string; approx?: string; hi?: boolean };
+type Col = { id: string; label: string; group: string; /** Extra words the column search matches. */ alias?: string; get: (m: Member) => number | null; text: (v: number) => string; approx?: string; hi?: boolean };
 const per = (m: Member, n: number) => (m.gp ? n / m.gp : null);
 /** EA's rates are whole percentages of goals per shot, passes and tackles completed per attempt. */
 const implied = (made: number, pct: number) => (pct > 0 ? Math.round(made / (pct / 100)) : null);
@@ -25,35 +26,37 @@ const COLS: Col[] = [
   { id: 'gp', group: 'Overall', label: 'Games', get: m => m.gp, text: i0 },
   { id: 'win', group: 'Overall', label: 'Win %', get: m => m.winRate, text: pc },
   { id: 'rating', group: 'Overall', label: 'Rating', get: m => m.rating, text: d1 },
-  { id: 'motm', group: 'Overall', label: 'MOTM', get: m => m.motm, text: i0 },
-  { id: 'motmG', group: 'Overall', label: 'MOTM / game', get: m => per(m, m.motm), text: d2 },
+  { id: 'motm', alias: 'player of the match', group: 'Overall', label: 'MOTM', get: m => m.motm, text: i0 },
+  { id: 'motmG', alias: 'player of the match', group: 'Overall', label: 'MOTM / game', get: m => per(m, m.motm), text: d2 },
   { id: 'goals', group: 'Scoring', label: 'Goals', get: m => m.goals, text: i0 },
   { id: 'goalsG', group: 'Scoring', label: 'Goals / game', get: m => per(m, m.goals), text: d2 },
   { id: 'assists', group: 'Scoring', label: 'Assists', get: m => m.assists, text: i0 },
   { id: 'assistsG', group: 'Scoring', label: 'Assists / game', get: m => per(m, m.assists), text: d2 },
-  { id: 'gaG', group: 'Scoring', label: 'G+A / game', get: m => per(m, m.goals + m.assists), text: d2 },
+  { id: 'gaG', alias: 'goals assists', group: 'Scoring', label: 'G+A / game', get: m => per(m, m.goals + m.assists), text: d2 },
   { id: 'shots', group: 'Scoring', label: 'Shots', get: m => implied(m.goals, m.shotPct), text: i0, approx: 'goals ÷ shot success' },
   { id: 'shotsG', group: 'Scoring', label: 'Shots / game', get: m => { const s = implied(m.goals, m.shotPct); return s === null ? null : per(m, s); }, text: d1, approx: 'goals ÷ shot success ÷ games' },
-  { id: 'shotPct', group: 'Scoring', label: 'Goals per shot', get: m => m.shotPct, text: pc },
+  { id: 'shotPct', alias: 'shot % conversion', group: 'Scoring', label: 'Goals per shot', get: m => m.shotPct, text: pc },
   { id: 'passes', group: 'Passing', label: 'Passes', get: m => m.passes, text: i0 },
   { id: 'passesG', group: 'Passing', label: 'Passes / game', get: m => per(m, m.passes), text: d1 },
-  { id: 'passAtt', group: 'Passing', label: 'Attempted', get: m => implied(m.passes, m.passPct), text: i0, approx: 'passes ÷ pass success' },
-  { id: 'passMiss', group: 'Passing', label: 'Misplaced / game', get: m => { const a = implied(m.passes, m.passPct); return a === null ? null : per(m, a - m.passes); }, text: d1, approx: '(attempted − completed) ÷ games', hi: false },
+  { id: 'passAtt', alias: 'pass passes', group: 'Passing', label: 'Attempted', get: m => implied(m.passes, m.passPct), text: i0, approx: 'passes ÷ pass success' },
+  { id: 'passMiss', alias: 'pass passes', group: 'Passing', label: 'Misplaced / game', get: m => { const a = implied(m.passes, m.passPct); return a === null ? null : per(m, a - m.passes); }, text: d1, approx: '(attempted − completed) ÷ games', hi: false },
   { id: 'passPct', group: 'Passing', label: 'Pass %', get: m => m.passPct, text: pc },
   { id: 'tackles', group: 'Tackling', label: 'Tackles won', get: m => m.tackles, text: i0 },
-  { id: 'tacklesG', group: 'Tackling', label: 'Won / game', get: m => per(m, m.tackles), text: d2 },
-  { id: 'tackleAtt', group: 'Tackling', label: 'Attempted', get: m => implied(m.tackles, m.tacklePct), text: i0, approx: 'tackles ÷ tackle success' },
-  { id: 'tackleAttG', group: 'Tackling', label: 'Attempted / game', get: m => { const a = implied(m.tackles, m.tacklePct); return a === null ? null : per(m, a); }, text: d1, approx: 'tackles ÷ tackle success ÷ games' },
+  { id: 'tacklesG', alias: 'tackles', group: 'Tackling', label: 'Won / game', get: m => per(m, m.tackles), text: d2 },
+  { id: 'tackleAtt', alias: 'tackles', group: 'Tackling', label: 'Attempted', get: m => implied(m.tackles, m.tacklePct), text: i0, approx: 'tackles ÷ tackle success' },
+  { id: 'tackleAttG', alias: 'tackles', group: 'Tackling', label: 'Attempted / game', get: m => { const a = implied(m.tackles, m.tacklePct); return a === null ? null : per(m, a); }, text: d1, approx: 'tackles ÷ tackle success ÷ games' },
   { id: 'tacklePct', group: 'Tackling', label: 'Tackle %', get: m => m.tacklePct, text: pc },
   { id: 'cs', group: 'Other', label: 'Clean sheets', get: m => m.cleanSheets, text: i0 },
   { id: 'red', group: 'Other', label: 'Red cards', get: m => m.red, text: i0, hi: false },
 ];
-const COL_GROUPS = [...new Set(COLS.map(c => c.group))];
 
 export function Overview({ db, reference, last }: { db: DB; reference: Reference | null; last: Last }) {
   const { club } = db;
   const ms = lastMatches(db.matches, last);
   const [sort, change] = useSort('gp');
+  const [query, setQuery] = useColSearch();
+  const cols = matchCols(COLS, query);
+  const colGroups = [...new Set(cols.map(c => c.group))];
   const n = ms.length;
   const us = ms.flatMap(m => m.us);
   const w = ms.filter(m => result(m) === 'W').length, d = ms.filter(m => result(m) === 'D').length;
@@ -61,7 +64,7 @@ export function Overview({ db, reference, last }: { db: DB; reference: Reference
   const strip = [...ms.slice(0, 10)].reverse();
   const col = COLS.find(c => c.id === sort.key);
   const members = sortBy(db.members, sort, m => (sort.key === 'name' ? m.name : sort.key === 'pos' ? POS[m.pos] ?? '' : (col ?? COLS[0]).get(m)));
-  const best = COLS.map(c => { const vs = db.members.map(c.get).filter((v): v is number => v !== null); return vs.length ? (c.hi === false ? Math.min(...vs) : Math.max(...vs)) : null; });
+  const best = cols.map(c => { const vs = db.members.map(c.get).filter((v): v is number => v !== null); return vs.length ? (c.hi === false ? Math.min(...vs) : Math.max(...vs)) : null; });
   const sample = reference ? `${reference.clubs.n.toLocaleString()} randomly sampled clubs` : 'the sample';
   const humans = n ? us.length / n : 0;
   const of = 'sampled clubs';
@@ -157,18 +160,20 @@ export function Overview({ db, reference, last }: { db: DB; reference: Reference
 
       <div className="bar wrap">
         <h2>Members</h2><span className="dim">lifetime with the club, from EA. "≈" columns are worked out from EA's success rates.</span>
+        <div className="spacer" />
+        <ColSearch value={query} onChange={setQuery} found={cols.length} />
       </div>
       <div className="scroll">
         <table className="rows wide squad members">
           <thead>
             <tr className="groups">
               <th colSpan={2} />
-              {COL_GROUPS.map(g => <th key={g} className="gs" colSpan={COLS.filter(c => c.group === g).length}><span>{g}</span></th>)}
+              {colGroups.map(g => <th key={g} className="gs" colSpan={cols.filter(c => c.group === g).length}><span>{g}</span></th>)}
             </tr>
             <tr>
               <SortTh id="name" sort={sort} change={change} text title="Sort by name">Player</SortTh>
               <SortTh id="pos" sort={sort} change={change} text left title="Sort by position">Pos</SortTh>
-              {COLS.map((c, i) => <SortTh key={c.id} id={c.id} sort={sort} change={change} start={i === 0 || COLS[i - 1].group !== c.group} title={c.approx ? `Worked out: ${c.approx}` : `Sort by ${c.label.toLowerCase()}`}>{c.approx ? '≈ ' : ''}{c.label}</SortTh>)}
+              {cols.map((c, i) => <SortTh key={c.id} id={c.id} sort={sort} change={change} start={i === 0 || cols[i - 1].group !== c.group} title={c.approx ? `Worked out: ${c.approx}` : `Sort by ${c.label.toLowerCase()}`}>{c.approx ? '≈ ' : ''}{c.label}</SortTh>)}
             </tr>
           </thead>
           <tbody>
@@ -176,9 +181,9 @@ export function Overview({ db, reference, last }: { db: DB; reference: Reference
               <tr key={m.name} className="link" onClick={() => go(playerPath(m.name))}>
                 <td className="who"><a href={href(playerPath(m.name))} onClick={e => e.stopPropagation()}><b>{m.name}</b></a><span className="dim">{m.pro} · {m.ovr}</span></td>
                 <td className="l"><span className="pos">{POS[m.pos] ?? ''}</span></td>
-                {COLS.map((c, i) => {
+                {cols.map((c, i) => {
                   const v = c.get(m);
-                  const start = i === 0 || COLS[i - 1].group !== c.group;
+                  const start = i === 0 || cols[i - 1].group !== c.group;
                   if (c.id === 'rating') return <td key={c.id} className={start ? 'gs' : undefined}><Rating v={v} /></td>;
                   return <td key={c.id} className={`n${start ? ' gs' : ''}${v !== null && best[i] !== null && v === best[i] && v > 0 ? ' lead' : ''}`} title={c.approx && v !== null ? `≈ ${c.approx}` : undefined}>{v === null ? '–' : c.text(v)}</td>;
                 })}
