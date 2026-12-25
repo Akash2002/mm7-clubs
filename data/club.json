@@ -5,7 +5,7 @@
   "regionId": 1128353074,
   "teamId": 241,
   "customKit": {
-   "stadName": "Tier 1 Stadium",
+   "stadName": "Miniminta Park",
    "kitId": "1974272",
    "seasonalTeamId": "131397",
    "seasonalKitId": "1076404224",
@@ -97,7 +97,7 @@
    "regionId": 1128353074,
    "teamId": 241,
    "customKit": {
-    "stadName": "Tier 1 Stadium",
+    "stadName": "Miniminta Park",
     "kitId": "1974272",
     "seasonalTeamId": "131397",
     "seasonalKitId": "1076404224",
@@ -148,7 +148,7 @@
    "regionId": 1128353074,
    "teamId": 241,
    "customKit": {
-    "stadName": "Tier 1 Stadium",
+    "stadName": "Miniminta Park",
     "kitId": "1974272",
     "seasonalTeamId": "131397",
     "seasonalKitId": "1076404224",
@@ -572,5 +572,5 @@
    "favoritePosition": "midfielder"
   }
  ],
- "fetchedAt": 1798143572
+ "fetchedAt": 1798168835
 }
