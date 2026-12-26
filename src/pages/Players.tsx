@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { MODES, POS, day, lastLabel, lastMatches, squad, type DB, type Last, type Mode, type Player, type Reference, type Row } from '../data';
+import { MODES, POS, day, lastLabel, lastMatches, playerSessions, record, spanLabel, squad, type DB, type Last, type Match, type Mode, type Player, type PlayerSession, type Reference, type Row } from '../data';
 import { CHIPS, GROUPS, S, byGroup, format, groupEmpty, value } from '../stats';
-import { judgePlayer, mixText, playerSpots } from '../compare';
-import { VerdictRows } from '../spots';
+import { judgePlayer, mixText, playerSpots, type Verdict } from '../compare';
+import { BEST_MIN, Record, avgRating, bestSession } from '../sessions';
 import { ColSearch, matchCols, useColSearch } from '../colsearch';
-import { Approx, Chips, Radar, Rating, RatingDots, SERIES, Seg, SortTh, TierLegend, go, href, playerPath, sortBy, toneClass, toneTitle, useSort, type Axis } from '../ui';
+import { Approx, Chips, Pct, Radar, Rating, RatingDots, SERIES, Seg, SortTh, TierLegend, go, href, playerPath, sortBy, toneClass, toneTitle, useSort, type Axis } from '../ui';
 
 const per = (key: string) => (rows: Row[]) => value(S[key], rows, 'game') ?? 0;
 const AXES: Axis[] = [
@@ -45,7 +45,7 @@ export function Players({ db, reference, last, mode, setMode }: { db: DB; refere
   const sort = sorting || ['name', 'pos', 'games', 'last'].includes(stored.key) ? stored : { key: 's:rating', asc: false };
   const rows = sortBy(cols, sort, p => (sort.key === 'name' ? p.name : sort.key === 'pos' ? POS[p.pos] : sort.key === 'games' ? p.rows.length : sort.key === 'last' ? p.rows[0].match.ts : value(sorting ?? S.rating, p.rows, mode)));
   const sampled = reference ? Object.values(reference.players).reduce((a, b) => a + b, 0) : 0;
-  const scope = last ? `each player's own last ${last} matches` : 'every saved match';
+  const scope = last.n ? `each player's own ${spanLabel(last)}` : 'every saved match';
 
   const toggle = (name: string) => setSlots(cur => {
     if (cur.includes(name)) return cur.map(s => (s === name ? null : s));
@@ -58,13 +58,14 @@ export function Players({ db, reference, last, mode, setMode }: { db: DB; refere
   return (
     <>
       <div className="bar wrap">
-        <h2>Strengths and weaknesses</h2>
-        <span className="dim">{reference ? `${scope}, against ${sampled.toLocaleString()} players in the same positions from ${reference.clubsVisited.toLocaleString()} randomly sampled clubs` : 'loading the sample…'}</span>
+        <h2>Player overview</h2>
+        <span className="dim">{reference ? `${scope}; colours are against ${sampled.toLocaleString()} players in the same positions from ${reference.clubsVisited.toLocaleString()} randomly sampled clubs` : 'loading the sample…'}</span>
         <div className="spacer" />
+        <TierLegend />
         <Seg label="Scale" small value={mode} options={MODES} onChange={setMode} />
       </div>
       <div className="cards">
-        {all.map(p => <PlayerCard key={p.name} p={p} reference={reference} mode={mode} />)}
+        {all.map(p => <PlayerCard key={p.name} p={p} all={db.matches} reference={reference} mode={mode} />)}
       </div>
 
       <div className="bar wrap">
@@ -142,33 +143,61 @@ export function Players({ db, reference, last, mode, setMode }: { db: DB; refere
         </table>
       </div>
       <p className="note">
-        Each player is measured over their own {last ? `last ${last}` : 'saved'} matches, so everyone is compared on the same number of games (fewer only if they haven't played that many). Numbers are coloured by percentile against sampled players in the same positions: if someone plays 60% of their games in midfield and 40% up front, they are measured 60% against midfielders and 40% against forwards. Green is the top 40%, red the bottom 20%, no colour the middle; "more is worse" stats are flipped, so red is always bad. Strengths and weaknesses use the stats that players in those positions actually do, with at least 12 attempts for success rates. Tick the box by two to four names to compare them. A "~" marks stats whose event codes are only partly decoded.
+        Each player is measured over their own {spanLabel(last)}, so everyone is compared on the same number of games (fewer only if they haven't played that many). Numbers are coloured by percentile against sampled players in the same positions: if someone plays 60% of their games in midfield and 40% up front, they are measured 60% against midfielders and 40% against forwards. Green is the top 40%, red the bottom 20%, no colour the middle; "more is worse" stats are flipped, so red is always bad. The last and best sessions on the cards always come from every saved match; a best session needs at least {BEST_MIN} matches. Strengths and weaknesses use the stats that players in those positions actually do, with at least 12 attempts for success rates. Tick the box by two to four names to compare them. A "~" marks stats whose event codes are only partly decoded.
       </p>
     </>
   );
 }
 
-function PlayerCard({ p, reference, mode }: { p: Player; reference: Reference | null; mode: Mode }) {
-  const strong = playerSpots(reference, p.rows, mode, 'strong', 3);
-  const weak = playerSpots(reference, p.rows, mode, 'weak', 3);
-  const rating = value(S.rating, p.rows, 'game');
+/** The figures on a card, whatever the position. */
+const CARD = ['goals', 'assists', 'onTarget', 'passAcc', 'beaten', 'tackles', 'interceptions', 'lostD'];
+const CARD_LABEL: Record<string, string> = { onTarget: 'On target', passAcc: 'Pass accuracy', tackles: 'Tackles won', lostD: 'Lost, own third' };
+
+function PlayerCard({ p, all, reference, mode }: { p: Player; all: Match[]; reference: Reference | null; mode: Mode }) {
+  const nights = playerSessions(all, p.name);
+  const latest = nights[0], best = bestSession(nights);
+  const usual = avgRating(nights.flatMap(s => s.rows));
+  const { w, d } = record(p.rows.map(r => r.match));
   return (
-    <section className="card">
+    <section className="card link" onClick={() => go(playerPath(p.name))}>
       <header>
-        <a href={href(playerPath(p.name))}><b>{p.name}</b></a>
-        <Rating v={rating} dp={2} />
-        <span className="dim">{mixText(p.rows, POS_NAME)} · {p.rows.length} {p.rows.length === 1 ? 'match' : 'matches'}{p.rows.length < THIN ? ', too few to be sure' : ''}</span>
+        <a href={href(playerPath(p.name))} onClick={e => e.stopPropagation()}><b>{p.name}</b></a>
+        <Rating v={avgRating(p.rows)} dp={2} />
+        <span className="spacer" />
+        <RatingDots width={150} points={p.rows.slice(0, 15).reverse().map(r => ({ r: r.r, label: r.match.opp.name }))} />
+        <span className="meta dim"><span>{p.member ? `${p.member.pro} · ${p.member.ovr} · ` : ''}{mixText(p.rows, POS_NAME)}</span><span>{p.rows.length} {p.rows.length === 1 ? 'match' : 'matches'}{p.rows.length < THIN ? ', too few to be sure' : ''} · {w}W {d}D {p.rows.length - w - d}L · {Math.round((w / p.rows.length) * 100)}% won</span></span>
       </header>
-      <div className="two">
-        <div>
-          <h4 className="good">Strengths</h4>
-          <VerdictRows list={strong} kind="strong" mode={mode} empty="Nothing in the top 30%." />
-        </div>
-        <div>
-          <h4 className="bad">Weaknesses</h4>
-          <VerdictRows list={weak} kind="weak" mode={mode} empty="Nothing in the bottom 30%." />
-        </div>
+      <dl className="tiles">
+        {CARD.map(k => {
+          const v = judgePlayer(reference, p.rows, S[k], mode);
+          return <div key={k} title={toneTitle(v, S[k].label, mode)}><dt>{CARD_LABEL[k] ?? S[k].label}</dt><dd className={toneClass(v).trim() || undefined}>{format(S[k], value(S[k], p.rows, mode), mode)}</dd></div>;
+        })}
+      </dl>
+      <div className="nights">
+        {latest && <Night label={latest === best ? 'Last and best' : 'Last session'} s={latest} usual={usual} />}
+        {latest === best ? null : best ? <Night label="Best session" s={best} /> : <p className="dim">No session of {BEST_MIN}+ matches yet, so no best one.</p>}
+      </div>
+      <div className="spots">
+        <Spots label="Strengths" good list={playerSpots(reference, p.rows, mode, 'strong', 3)} empty={reference ? 'nothing in the top 30%' : 'loading…'} />
+        <Spots label="Weaknesses" list={playerSpots(reference, p.rows, mode, 'weak', 3)} empty={reference ? 'nothing in the bottom 30%' : 'loading…'} />
       </div>
     </section>
   );
 }
+
+function Night({ label, s, usual }: { label: string; s: PlayerSession; usual?: number }) {
+  const r = avgRating(s.rows), gap = usual === undefined ? null : r - usual;
+  const sum = (k: string) => format(S[k], value(S[k], s.rows, 'total'), 'total');
+  return (
+    <div className="night">
+      <span>{label}</span><b>{day(s.start)}</b>
+      <span className="figs"><Record matches={s.matches} /> · {sum('goals')} G · {sum('assists')} A</span>
+      <em className={gap === null || Math.abs(gap) < 0.2 ? undefined : gap > 0 ? 'up' : 'down'} title="Against their usual rating">{gap === null ? '' : `${gap >= 0 ? '+' : '−'}${Math.abs(gap).toFixed(1)}`}</em>
+      <Rating v={r} dp={2} />
+    </div>
+  );
+}
+
+const Spots = ({ label, list, good, empty }: { label: string; list: Verdict[]; good?: boolean; empty: string }) => (
+  <div className="spotline"><h4 className={good ? 'good' : 'bad'}>{label}</h4>{list.length ? list.map(v => <span key={v.s.key} className="spotchip" title={toneTitle(v, v.s.label)}>{v.s.label}<Pct v={v} /></span>) : <span className="dim">{empty}</span>}</div>
+);

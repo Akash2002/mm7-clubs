@@ -37,21 +37,23 @@ function useStoredNumber(key: string, initial: number) {
   return [v, (next: number) => { set(next); try { localStorage.setItem(key, String(next)); } catch { /* private window */ } }] as const;
 }
 
-/** "Last [ 20 ] matches": empty means every saved match. Applies per player on the Players tab and player pages. */
+/** "Last [ 20 ] matches" or sessions: empty means every saved match. Applies per player on the Players tab and player pages. */
 function LastInput({ value, onChange }: { value: Last; onChange: (v: Last) => void }) {
-  const [text, setText] = useState(value ? String(value) : '');
-  useEffect(() => { setText(value ? String(value) : ''); }, [value]);
-  const commit = (t: string) => { const n = Math.floor(Number(t)); onChange(t.trim() && n > 0 ? Math.min(n, 9999) : 0); };
+  const [text, setText] = useState(value.n ? String(value.n) : '');
+  useEffect(() => { setText(value.n ? String(value.n) : ''); }, [value.n]);
+  const commit = (t: string) => { const n = Math.floor(Number(t)); onChange({ ...value, n: t.trim() && n > 0 ? Math.min(n, 9999) : 0 }); };
   return (
-    <label className="last" title="How many recent matches to use. On the Players tab and player pages it is each player's own last matches. Leave empty for every saved match.">
+    <label className="last" title="How many recent matches or sessions to use. On the Players tab and player pages it is each player's own last ones. Three hours without a match ends a session. Leave empty for every saved match.">
       <span>Last</span>
       <input
-        type="number" inputMode="numeric" min={1} placeholder="all" value={text} aria-label="Number of recent matches, empty for all"
+        type="number" inputMode="numeric" min={1} placeholder="all" value={text} aria-label="How many to use, empty for all"
         onChange={e => { setText(e.target.value); if (e.target.value === '' || Number(e.target.value) > 0) commit(e.target.value); }}
         onKeyDown={e => { if (e.key === 'Escape') { setText(''); commit(''); (e.target as HTMLInputElement).blur(); } }}
       />
-      <span>matches</span>
-      {value > 0 && <button type="button" className="clear" onClick={() => commit('')} title="Use every saved match">All</button>}
+      <select aria-label="Count in" value={value.by} onChange={e => { const by = e.target.value as Last['by']; onChange({ by, n: by === 'sessions' ? 1 : 0 }); }}>
+        <option value="matches">matches</option><option value="sessions">sessions</option>
+      </select>
+      {value.n > 0 && <button type="button" className="clear" onClick={() => commit('')} title="Use every saved match">All</button>}
     </label>
   );
 }
@@ -64,7 +66,9 @@ export function App() {
   const db = useMemo(() => (saved ? withLive(saved, live) : null), [saved, live]);
   const [error, setError] = useState('');
   const [ref, setRef] = useState<Reference | null>(null);
-  const [last, setLast] = useStoredNumber('mm7.last', 0);
+  const [lastN, setLastN] = useStoredNumber('mm7.last', 0);
+  const [lastBy, setLastBy] = useStored<Last['by']>('mm7.lastBy', 'matches', ['matches', 'sessions']);
+  const last: Last = { n: lastN, by: lastBy };
   const [mode, setMode] = useStored<Mode>('mm7.mode', 'game', ['game', 'p90', 'total']);
   const [finding, setFinding] = useState(false);
   const { path, query } = useHash();
@@ -85,7 +89,7 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setFinding(true); return; }
-      if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest('input, dialog')) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest('input, select, dialog')) return;
       if (e.key === '/') { e.preventDefault(); setFinding(true); }
       if (e.key.toLowerCase() === 'r') refreshNow.current();
       const tab = TABS[Number(e.key) - 1];
@@ -111,7 +115,7 @@ export function App() {
           {TABS.map(([p, label], i) => <a key={p} href={href(p)} className={p === active ? 'on' : ''} aria-current={p === active ? 'page' : undefined}>{label}<kbd>{i + 1}</kbd></a>)}
         </nav>
         <div className="spacer" />
-        {active !== '/matches' && <LastInput value={last} onChange={setLast} />}
+        {active !== '/matches' && <LastInput value={last} onChange={v => { setLastN(v.n); setLastBy(v.by); }} />}
         <RefreshButton {...refresh} latest={db.updated ? stamp(db.updated) : 'not known'} />
         <button className="find" onClick={() => setFinding(true)}><span>Find a player or match</span><kbd>⌘K</kbd></button>
       </header>

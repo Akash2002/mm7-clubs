@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { MODES, POS, day, lastLabel, squad, type DB, type Last, type Mode, type PlayerRow, type Reference } from '../data';
+import { MODES, POS, day, spanLabel, squad, type DB, type Last, type Mode, type PlayerRow, type Reference } from '../data';
 import { GROUPS, S, byGroup, format, groupEmpty, value, type Stat } from '../stats';
 import { judgePlayer, mixOf, playerSpots } from '../compare';
 import { VerdictRows } from '../spots';
+import { Sessions } from '../sessions';
 import { ColSearch, searchStats, useColSearch } from '../colsearch';
 import { Approx, Block, KV, PassDirections, Pct, PitchThirds, Rating, RatingDots, ResultPill, Seg, ShotZones, SortTh, TierLegend, go, href, matchPath, sortBy, toneClass, toneTitle, useSort } from '../ui';
 
@@ -34,7 +35,8 @@ export function Player({ db, reference, last, name, mode, setMode }: { db: DB; r
   if (!me && !member) return <p className="empty">Nobody called "{name}" has played for the club in the saved matches.</p>;
   const rows: PlayerRow[] = me?.rows ?? [];
   const avg = rows.length ? value(S.rating, rows, 'game') : null;
-  const scope = last ? `last ${rows.length}${rows.length < last ? ` (all they have played)` : ''}` : `all ${rows.length} saved`;
+  const matches = `${rows.length} ${rows.length === 1 ? 'match' : 'matches'}`;
+  const scope = !last.n ? `all ${matches}` : last.by === 'sessions' ? `${spanLabel(last)}, ${matches}` : rows.length < last.n ? `all ${matches} they have played` : spanLabel(last);
 
   const mix = mixOf(rows);
   const sampled = mix.map(([p, share]) => `${reference?.players[p]?.toLocaleString() ?? 0} ${PLURAL[p] ?? p} (${Math.round(share * 100)}%)`).join(' and ');
@@ -62,7 +64,7 @@ export function Player({ db, reference, last, name, mode, setMode }: { db: DB; r
           <h1>{name}</h1>
           <div className="meta">
             {member ? <>{member.pro} · <b>{member.ovr}</b> overall · {POS[me?.pos ?? member.pos] ?? ''} · <b>{member.height}</b> cm</> : 'No longer a member'}
-            {' · '}{rows.length ? <>{scope} {rows.length === 1 ? 'match' : 'matches'}, <b>{day(rows[rows.length - 1].match.ts)}</b> to <b>{day(rows[0].match.ts)}</b></> : 'no saved matches'}
+            {' · '}{rows.length ? <>{scope}, <b>{day(rows[rows.length - 1].match.ts)}</b> to <b>{day(rows[0].match.ts)}</b></> : 'no saved matches'}
           </div>
         </div>
         <div className="form">
@@ -73,17 +75,19 @@ export function Player({ db, reference, last, name, mode, setMode }: { db: DB; r
 
       {rows.length > 0 && (
         <>
+          <Sessions db={db} name={name} sets={LOG} short={SHORT} mode={mode} setMode={setMode} />
+
           <div className="bar wrap">
-            <h2>Strengths and weaknesses</h2><span className="dim">{scope} matches, against {sampled} from {reference?.clubsVisited.toLocaleString() ?? 'the'} sampled clubs</span>
+            <h2>Strengths and weaknesses</h2><span className="dim">{scope}, against {sampled} from {reference?.clubsVisited.toLocaleString() ?? 'the'} sampled clubs</span>
             <div className="spacer" />
             <Seg label="Scale" small value={mode} options={MODES} onChange={setMode} />
           </div>
           <div className="grid two tops">
             <Block title="Strengths" note="top 30% of the sample, best first">
-              <VerdictRows list={playerSpots(reference, rows, mode, 'strong', 6)} kind="strong" mode={mode} advice empty={reference ? `Nothing in the top 30% for these positions over the ${lastLabel(last)} matches.` : 'Loading the sample…'} />
+              <VerdictRows list={playerSpots(reference, rows, mode, 'strong', 6)} kind="strong" mode={mode} advice empty={reference ? `Nothing in the top 30% for these positions over the ${spanLabel(last)}.` : 'Loading the sample…'} />
             </Block>
             <Block title="Weaknesses" note="bottom 30% of the sample, worst first">
-              <VerdictRows list={playerSpots(reference, rows, mode, 'weak', 6)} kind="weak" mode={mode} advice empty={reference ? `Nothing in the bottom 30% for these positions over the ${lastLabel(last)} matches.` : 'Loading the sample…'} />
+              <VerdictRows list={playerSpots(reference, rows, mode, 'weak', 6)} kind="weak" mode={mode} advice empty={reference ? `Nothing in the bottom 30% for these positions over the ${spanLabel(last)}.` : 'Loading the sample…'} />
             </Block>
           </div>
 

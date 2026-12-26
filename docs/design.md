@@ -87,6 +87,12 @@ Written 9 Dec 2026, before the build. The three concepts (A club sheet, B matchd
 - The match page no longer colours numbers: one match against season-long averages would exaggerate.
 - **Column search** above every table (Players, Members, a player's match log, a match's player table): type part of a stat's name and only matching columns stay; commas add alternatives ("goals, pass accuracy"), a group name ("passing") brings the group. In the two tables that show a short set of columns it searches every stat. Esc clears.
 
+## Added 26 Dec 2026
+
+- **Sessions are back.** A session is a run of the club's matches with no gap of three hours or more; a player's session is the matches they played in it. The top bar's "Last N" counts in matches or sessions, so "last 1 sessions" is the old Last session range (each player's own on the Players tab).
+- **Players tab** leads with one overview card per player: rating, form, record, eight headline stats coloured against the sample, last and best session, top strengths and weaknesses. The whole card opens the player. The every-stat table stays below.
+- **Player page** opens with sessions: average rating per session, the picked session (the last one at first) next to the best one and the player's usual, and a table of every past session that unfolds into its matches. The best session is the highest average rating among sessions of three or more matches. Green and red here mean clearly better or worse than the player's own usual, not the sample. Sessions always use every saved match, whatever the range.
+
 ## Data
 
 - A collector polls EA, saves each match's raw response once (by match id), and compiles one `db.json` the site reads. Raw responses keep every field, including undecoded event codes.

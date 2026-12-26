@@ -1,4 +1,4 @@
-import { POS, lastLabel, lastMatches, result, type DB, type Last, type Member, type Reference } from '../data';
+import { POS, lastLabel, lastMatches, spanLabel, result, type DB, type Last, type Member, type Reference } from '../data';
 import { S, format } from '../stats';
 import { TEAM, clubSpots, judgeClub, judgeTeam } from '../compare';
 import { VerdictRows } from '../spots';
@@ -80,7 +80,7 @@ export function Overview({ db, reference, last }: { db: DB; reference: Reference
           </div>
         </div>
         <div className="form">
-          <div className="cap">{last ? `Last ${n}` : `All ${n} saved`} <b>{w}W {d}D {n - w - d}L</b> · goals <b>{gf}–{ga}</b></div>
+          <div className="cap">{!last.n ? `All ${n} saved` : last.by === 'sessions' ? `${lastLabel(last).replace('l', 'L')}, ${n} ${n === 1 ? 'match' : 'matches'}` : `Last ${n}`} <b>{w}W {d}D {n - w - d}L</b> · goals <b>{gf}–{ga}</b></div>
           <div className="strip">
             {strip.map(m => (
               <a key={m.id} className="cell" href={href(matchPath(m.id))} title={`${m.opp.name}${m.dnf ? ' (ended by a team quitting)' : ''}`}>
@@ -93,7 +93,7 @@ export function Overview({ db, reference, last }: { db: DB; reference: Reference
 
       <div className="bar wrap">
         <h2>What we do well, and what to work on</h2>
-        <span className="dim">our {last ? `last ${n}` : `${n} saved`} matches against {sample}</span>
+        <span className="dim">our {last.n ? spanLabel(last) : `${n} saved matches`} against {sample}</span>
       </div>
       <div className="grid three tops">
         <Block title="Keep doing" note="top 30% of clubs">
