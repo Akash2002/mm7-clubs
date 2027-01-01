@@ -16,7 +16,7 @@
    "kitColor3": "12762028",
    "kitColor4": "14655653",
    "customAwayKitId": "7605",
-   "kitAColor1": "8237531",
+   "kitAColor1": "14655653",
    "kitAColor2": "15132367",
    "kitAColor3": "592653",
    "kitAColor4": "14655653",
@@ -108,7 +108,7 @@
     "kitColor3": "12762028",
     "kitColor4": "14655653",
     "customAwayKitId": "7605",
-    "kitAColor1": "8237531",
+    "kitAColor1": "14655653",
     "kitAColor2": "15132367",
     "kitAColor3": "592653",
     "kitAColor4": "14655653",
@@ -159,7 +159,7 @@
     "kitColor3": "12762028",
     "kitColor4": "14655653",
     "customAwayKitId": "7605",
-    "kitAColor1": "8237531",
+    "kitAColor1": "14655653",
     "kitAColor2": "15132367",
     "kitAColor3": "592653",
     "kitAColor4": "14655653",
@@ -572,5 +572,5 @@
    "favoritePosition": "midfielder"
   }
  ],
- "fetchedAt": 1798757780
+ "fetchedAt": 1798769805
 }
